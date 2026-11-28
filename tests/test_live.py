@@ -10,12 +10,12 @@ from unittest.mock import patch
 
 from recovery_serving.config import load_config
 from recovery_serving.experiment import prepare
-from recovery_serving.live import parser, supplied_budgets, validate
+from recovery_serving.live import execute, parser, supplied_budgets, validate
 from recovery_serving.live_benchmark import run_policy
 from recovery_serving.live_data import Encoded, Profile, Prompt, arrival_trace, split_prompts
 from recovery_serving.precision import PrecisionMode
-from recovery_serving.scheduling import OnlineRequest
-from scripts.run_reserve_experiments import live_runs
+from recovery_serving.scheduling import SCHEDULER_POLICIES, OnlineRequest
+from scripts.run_reserve_experiments import live_runs, write_live_csv
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -60,6 +60,7 @@ class DeadlinesAndData(unittest.TestCase):
         request = OnlineRequest("test", 0, 1, 2)
         self.assertEqual(prof.service(request, 1), 0.25)
         self.assertAlmostEqual(prof.service(request, 3), 0.35)
+        self.assertEqual(prof.decode_step_s, 0.05)
 
     def test_jitserve_only_budgets_and_input_validation(self):
         a = parser().parse_args(
@@ -106,6 +107,11 @@ class DeadlinesAndData(unittest.TestCase):
                 [round(r.deadline_s - r.arrival_s, 5) for r in requests], [0.75, 0.75, 0.75]
             )
 
+            cfg["replay"]["max_new_tokens"] = 3
+            requests, *_ = prepare(cfg)
+            for request in requests:
+                self.assertAlmostEqual(request.deadline_s - request.arrival_s, 0.45)
+
 
 class ToyEngine:
     device = SimpleNamespace(type="cpu")
@@ -143,6 +149,116 @@ class LiveExecution(unittest.TestCase):
                 indexed = live_runs(folder)
                 for name, saved in zip(args.variants, stats):
                     self.assertEqual(indexed[2, name], (folder / saved, stats[saved]))
+
+    def test_live_baselines_and_separate_admission_wait(self):
+        prompts = [Encoded(row("long", 3), [2] * 4, "l"), Encoded(row("short", 2), [1], "s")]
+        online = [OnlineRequest(p.source.source_id, 0, 10, len(p.tokens)) for p in prompts]
+        profile = Profile(
+            [
+                {"input_tokens": n, "generated_tokens": n, "ttft_s": 0.2, "tpot_s": 0.01}
+                for n in (1, 4)
+            ]
+        )
+        opts = parser().parse_args(
+            [
+                "--output",
+                "unused",
+                "--batch-size",
+                "1",
+                "--max-new-tokens",
+                "3",
+                "--variants",
+                "first-come-first-served",
+                "length-based",
+            ]
+        )
+        validate(opts)
+        for policy, first in zip(opts.variants, ("3", "2")):
+            events = []
+            rows, summary = run_policy(
+                ToyEngine(),
+                prompts,
+                online,
+                {"high": profile},
+                "high",
+                policy,
+                opts,
+                [],
+                events.append,
+            )
+            self.assertEqual(
+                next(
+                    e["admitted"][0]
+                    for e in events
+                    if e["event"] == "admission_decision" and e["admitted"]
+                ),
+                first,
+            )
+            for row_data in rows:
+                self.assertLessEqual(row_data["admitted_s"], row_data["started_s"])
+                self.assertAlmostEqual(
+                    row_data["queue_s"], row_data["admission_wait_s"] + row_data["dispatch_wait_s"]
+                )
+            self.assertGreaterEqual(summary["p95_admission_wait_s"], 0)
+            self.assertGreaterEqual(summary["p95_dispatch_wait_s"], 0)
+
+    def test_quick_live_pipeline_keeps_same_six_prompts_and_writes_csv(self):
+        # Exercise ingestion, all five admission paths and reporting without a GPU.
+        import contextlib
+        import io
+
+        engine = ToyEngine()
+        engine.model = SimpleNamespace(config=SimpleNamespace(max_position_embeddings=512))
+        engine.encode = lambda text: [1] if int(text) % 2 else [2, 2]
+        engine.describe = lambda: {"device": "cpu", "test_double": True}
+        rows = [row(str(i), i) for i in range(10)]
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            args = parser().parse_args(
+                [
+                    "--output",
+                    tmp,
+                    "--calibration",
+                    "4",
+                    "--requests",
+                    "6",
+                    "--max-new-tokens",
+                    "3",
+                    "--arrival-scale",
+                    "0.000001",
+                    "--burst-start",
+                    "126000",
+                    "--arrival-trace",
+                    str(ROOT / "data/burstgpt-scheduler-sample.csv"),
+                    "--variants",
+                    *SCHEDULER_POLICIES,
+                ]
+            )
+            validate(args)
+            with (
+                patch("recovery_serving.live.load_prompts", return_value=rows),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                execute(args, out, engine)
+            manifest = json.loads((out / "workload.json").read_text())
+            calibration = json.loads((out / "calibration-inputs.json").read_text())
+            ids = [r["source_id"] for r in manifest]
+            self.assertEqual(len(set(ids)), 6)
+            self.assertTrue(set(ids).isdisjoint(r["source_id"] for r in calibration))
+            self.assertEqual(manifest[0]["csv_line"], 3943)
+            with write_live_csv(out).open() as stream:
+                reported = list(csv.DictReader(stream))
+            self.assertEqual({r["policy"] for r in reported}, set(SCHEDULER_POLICIES))
+            for (_, policy), (folder, stats) in live_runs(out).items():
+                with self.subTest(policy=policy):
+                    self.assertEqual(
+                        [
+                            r["source_id"]
+                            for r in json.loads((folder / "requests.json").read_text())
+                        ],
+                        ids,
+                    )
+                    self.assertEqual(stats["requests"], 6)
 
     def test_wall_clock_scoring_counts_capped_requests_and_recovery(self):
         prompts = [Encoded(row("a", 1), [1], "x"), Encoded(row("b", 2), [2], "y")]

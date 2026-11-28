@@ -9,8 +9,15 @@ from math import ceil
 from .precision import PrecisionMode, RestoreStep
 from .workload import Request
 
-_POLICY_ALIASES = {"cost": "time-based", "recovery": "space-based"}
-ADMISSION_POLICIES = {"fifo", "time-based", "drain", "space-based"}
+_POLICY_ALIASES = {
+    "cost": "time-based",
+    "recovery": "space-based",
+    "first-come-first-served": "fcfs",
+    "first-come-first-serve": "fcfs",
+}
+DEADLINE_POLICIES = {"time-based", "drain", "space-based"}
+SCHEDULER_POLICIES = ("fcfs", "length-based", "time-based", "drain", "space-based")
+ADMISSION_POLICIES = {"fifo", *SCHEDULER_POLICIES}
 
 
 def canonical_policy(name: str) -> str:
@@ -180,6 +187,11 @@ class RecoveryAwareScheduler:
             raise ValueError("the public generation cap must be positive")
 
         def rank(req: OnlineRequest) -> tuple:
+            if policy == "fcfs":
+                # Stable sorting preserves the queue's arrival order for equal timestamps.
+                return (req.arrival_s,)
+            if policy == "length-based":
+                return (min(state.max_new_tokens, self.predictor.remaining(req)), req.arrival_s)
             if policy == "fifo":
                 return (0, req.arrival_s, req.request_id)
             if state.now_s - req.arrival_s >= self.max_wait_s:
@@ -242,7 +254,9 @@ class RecoveryAwareScheduler:
                         previous.request_id,
                     ):
                         decision.memory_blocked = MemoryBlocked(req.request_id, wait, initial, free)
-                if policy != "fifo" and key[0] == 0 and (running or selected):
+                if policy == "fcfs" or (
+                    policy in DEADLINE_POLICIES and key[0] == 0 and (running or selected)
+                ):
                     break
                 continue
             future = 0.0
@@ -250,7 +264,7 @@ class RecoveryAwareScheduler:
                 future = self.predictor.projected_blocks(
                     req, decision.forecast_step, state.block_tokens, state.max_new_tokens
                 )
-            protected = policy != "fifo" and (key[0] == 0 or key[1] <= state.deferral_s)
+            protected = policy in DEADLINE_POLICIES and (key[0] == 0 or key[1] <= state.deferral_s)
             if (running or selected) and not protected:
                 if recovering and policy == "drain":
                     continue

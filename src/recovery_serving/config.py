@@ -64,7 +64,7 @@ def load_config(path: str | Path, *, scenario: str | None = None) -> dict:
                 raise ValueError(f"mock.{name} must be nonnegative")
     else:
         config["policy"] = canonical_policy(config.get("policy", ""))
-        if config["policy"] not in {"compare", *VARIANTS}:
+        if config["policy"] not in {"compare", "compare-schedulers", *VARIANTS}:
             raise ValueError("unknown replay comparison")
         ReplaySettings(**config["replay"])
         for mode in ("high", "low"):

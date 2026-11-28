@@ -129,9 +129,9 @@ def split_prompts(rows, encode, ncal, neval, max_prompt, seed):
     raise ValueError(f"Found only {len(chosen)} distinct prompts within the context limit")
 
 
-def arrival_trace(folder, count, start, scale):
+def arrival_trace(folder, count, start, scale, path=None):
     """Use successful real ChatGPT conversation rows, retaining simultaneous arrivals."""
-    path = source_file("burstgpt", folder)
+    path = path if path is not None else source_file("burstgpt", folder)
     selected = []
     with path.open(encoding="utf-8-sig", newline="") as stream:
         for line, row in enumerate(csv.DictReader(stream), 2):
@@ -145,7 +145,7 @@ def arrival_trace(folder, count, start, scale):
             origin = selected[0]["original_s"] if selected else timestamp
             selected.append(
                 {
-                    "csv_line": line,
+                    "csv_line": int(row.get("Source line") or line),
                     "original_s": timestamp,
                     "arrival_s": (timestamp - origin) * scale,
                     "burstgpt_input": int(row["Request tokens"]),
@@ -168,8 +168,8 @@ class Profile:
     def __init__(self, rows, decode_probe_s=None):
         self.rows = rows
         self.predictor = LengthPredictor((r["input_tokens"], r["generated_tokens"]) for r in rows)
-        self.gaps = [r["tpot_s"] for r in rows if r["tpot_s"] is not None]
-        self.decode_probe_s = decode_probe_s
+        gaps = [r["tpot_s"] for r in rows if r["tpot_s"] is not None]
+        self.decode_step_s = nearest_rank(gaps, 0.5) if gaps else decode_probe_s
 
     def service(self, request, length, q=0.5):
         bucket = [
@@ -180,7 +180,7 @@ class Profile:
         selected = bucket if len(bucket) >= 5 else self.rows
         if length == 1:
             return nearest_rank([r["ttft_s"] for r in selected], q)
-        fallback = nearest_rank(self.gaps, 0.5) if self.gaps else self.decode_probe_s
+        fallback = self.decode_step_s
         if fallback is None:
             raise ValueError("Extrapolating a multi-token answer requires a measured decode gap")
         times = [

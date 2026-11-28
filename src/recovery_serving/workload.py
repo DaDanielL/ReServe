@@ -128,8 +128,16 @@ def burstgpt_trace(path: Path, settings: dict, budget_s: float):
                 calibration.append((prompt, output))
             else:
                 arrival = (t - e0) * scale
+                source_line = int(row.get("Source line") or i)
                 trace.append(
-                    Request(f"burstgpt-{i}", arrival, prompt, output, arrival + budget_s, "trace")
+                    Request(
+                        f"burstgpt-{source_line}",
+                        arrival,
+                        prompt,
+                        output,
+                        arrival + budget_s,
+                        "trace",
+                    )
                 )
     if not calibration or not trace:
         raise ValueError("BurstGPT requires eligible requests in both selected windows")
@@ -158,11 +166,20 @@ def peak_window(trace: list[Request], duration_s: float, bin_s: float, factor: f
     # Scale the last (possibly partial) bin by its observed duration.
     rates = [count / min(bin_s, duration_s - i * bin_s) for i, count in enumerate(counts)]
     threshold = factor * len(trace) / duration_s
-    left = right = max(range(n), key=rates.__getitem__)
-    if not trace or rates[left] < threshold:
-        return []
-    while left and rates[left - 1] >= threshold:
-        left -= 1
-    while right + 1 < n and rates[right + 1] >= threshold:
-        right += 1
-    return [(left * bin_s, min(duration_s, (right + 1) * bin_s))]
+    # A single isolated arrival cannot establish a burst. Rank qualifying contiguous runs
+    # by peak rate; equal peaks retain the earlier episode, including in a partial final bin.
+    best = []
+    best_peak = 0.0
+    left = None
+    for right in range(n + 1):
+        if right < n and rates[right] >= threshold and counts[right] > 0:
+            if left is None:
+                left = right
+            continue
+        if left is not None:
+            peak = max(rates[left:right])
+            if peak > best_peak and sum(counts[left:right]) >= 2:
+                best = [(left * bin_s, min(duration_s, right * bin_s))]
+                best_peak = peak
+            left = None
+    return best

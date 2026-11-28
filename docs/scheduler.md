@@ -21,9 +21,13 @@ The online observation contains request ID, arrival time, absolute deadline, pro
 | `fixed_high` | Earliest feasible arrival first with a fixed high-precision cache budget. |
 | `fixed_low` | The same queue rule with a fixed low-precision cache budget. |
 | `pressure` | The same queue rule with the shared dynamic controller. |
+| `fcfs` | Strict first-come, first-served. Preserve trace order on tied arrivals. If the oldest waiting request cannot fit at this boundary, keep younger requests waiting. |
+| `length-based` | Shortest predicted remaining **output** first among feasible requests. Use the capped calibration estimate at admission and break ties by arrival, then queue order. |
 | `time-based` | Dynamic controller and smallest estimated deadline slack first. |
 | `drain` | Deadline-slack ranking with a pause on elective admissions while a return is pending. Running requests can finish and release memory. |
 | `space-based` | Deadline-slack ranking with a cache forecast for the next layer or weight group that the device can restore. Re-evaluate after each committed replacement. |
+
+The two baselines use the same hard feasibility checks as the deadline policies. FCFS can leave a slot empty when the head request is blocked. The older `pressure` control can fill that slot with a later feasible request. Length-based uses neither deadline slack nor an age override. Long jobs can wait behind shorter arrivals. Check the long-request cohort alongside aggregate latency.
 
 The predictor learns output-length distributions from separate calibration requests. It groups prompt lengths into power-of-two ranges. Once a request has already produced 8 tokens, for example, it uses only comparable historical outputs longer than 8 tokens. It falls back to the pooled calibration data if its prompt bucket has no survivors. Outside all calibration support it conservatively treats the request as continuing until the public cap or the next forecast. The default service estimate uses the 80th percentile of the conditional remaining length.
 
@@ -67,6 +71,8 @@ An episode is `no_switch` if there was no relevant low-mode interval, `censored`
 
 ## Reproduce the comparisons
 
+Run `python scripts/run_reserve_experiments.py quick` for five admission policies on a bundled BurstGPT excerpt. Open `results/device-suite/quick-cpu/scheduler-comparison.csv` for one row per policy and detected burst. `--policy compare-schedulers` selects these same five for another replay. `--policy compare` adds the three existing controls. [Trace provenance](../data/README.md)
+
 From the repository root, install the analysis extra and give each run a new results directory.
 
 ```bash
@@ -89,7 +95,7 @@ python scripts/plot_replay.py results/layer-replay --output results/layer-plots
 
 The event stream records `layer_copy_started`, `layer_committed`, the committed level `q` (number of reduced layers), and the admission decision at each boundary with waiting requests.
 
-For real arrivals, use the published BurstGPT CSV from commit `d895a53bb7b8ec137d0d2fe203b335835a78c10a`. The reader filters ChatGPT conversation traffic, uses original seconds `[28800, 57600)` for calibration and `[126000, 126600)` for evaluation, retains equal-time order and multiplies elapsed arrival times by 0.002. Zero-output source failures are counted separately before replay. The scorer labels the contiguous time bins around the highest arrival rate above a configured multiple of the window mean. [BurstGPT dataset](https://github.com/HPMLL/BurstGPT/tree/d895a53bb7b8ec137d0d2fe203b335835a78c10a)
+For real arrivals, use the published BurstGPT CSV from commit `d895a53bb7b8ec137d0d2fe203b335835a78c10a`. The reader filters ChatGPT conversation traffic, uses original seconds `[28800, 57600)` for calibration and `[126000, 126600)` for evaluation, retains equal-time order and multiplies elapsed arrival times by 0.002. Zero-output source failures are counted separately before replay. The scorer chooses the contiguous above-threshold interval with the highest peak rate among intervals containing at least two arrivals. Equal peaks select the earlier interval. [BurstGPT dataset](https://github.com/HPMLL/BurstGPT/tree/d895a53bb7b8ec137d0d2fe203b335835a78c10a)
 
 ```bash
 git clone https://github.com/HPMLL/BurstGPT.git ../BurstGPT

@@ -17,6 +17,8 @@
 | Fixed higher precision | Standard engine scheduler |
 | Fixed lower precision | Same engine scheduler |
 | Dynamic precision | Shared pressure controller with arrival-order admission (`pressure`) |
+| Dynamic precision | Strict FCFS admission, preserving head-of-line order |
+| Dynamic precision | Shortest predicted output first among feasible requests |
 | Dynamic precision | Shared controller with time-based admission |
 | Dynamic precision | Shared controller with space-based admission |
 | Dynamic precision | Simple temporary-region draining policy |

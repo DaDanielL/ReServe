@@ -38,6 +38,9 @@ def parser():
     p.add_argument("--requests", type=int, default=24)
     p.add_argument("--max-prompt-tokens", type=int, default=512)
     p.add_argument("--max-new-tokens", type=int, default=256)
+    p.add_argument(
+        "--arrival-trace", type=Path, help="Local BurstGPT CSV or excerpt with original timestamps"
+    )
     p.add_argument("--burst-start", type=int, default=126000, help="Original BurstGPT seconds")
     p.add_argument("--arrival-scale", type=float, default=0.02, help="1 preserves trace gaps")
     p.add_argument("--seed", type=int, default=42)
@@ -142,7 +145,7 @@ def execute(a, folder, engine):
         raise ValueError("Prompt plus output cap exceeds Qwen context length")
     if max(len(p.tokens) for p in test) + a.max_new_tokens > a.high_kv_tokens // 16 * 16:
         raise ValueError("Increase high-kv-tokens or reduce the prompt or generation limit")
-    trace = arrival_trace(a.data_dir, len(test), a.burst_start, a.arrival_scale)
+    trace = arrival_trace(a.data_dir, len(test), a.burst_start, a.arrival_scale, a.arrival_trace)
     custom = supplied_budgets(a.budgets) if a.budgets else {}
     if a.budgets and any((p.source.source_id, p.group) not in custom for p in test):
         raise ValueError("The budget file is missing a matching evaluation prompt")
@@ -199,6 +202,9 @@ def execute(a, folder, engine):
         "offline_bursts_s": bursts,
         "prompt_source": SOURCES[a.source],
         "arrival_source": SOURCES["burstgpt"],
+        "arrival_input_sha256": digest(a.arrival_trace)
+        if a.arrival_trace
+        else SOURCES["burstgpt"][2],
         "workload_sha256": digest(folder / "workload.json"),
         "budget_input_sha256": digest(a.budgets) if a.budgets else None,
         "calibration_length_capped": sum(r["status"] == "length_cap" for r in measured["high"]),

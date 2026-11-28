@@ -122,6 +122,45 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual(self.select(policy, state, [aged, young]), [])
         self.assertEqual(self.select("fifo", state, [aged, young]), ["small"])
 
+    def test_fcfs_preserves_arrival_ties_and_waits_for_the_head(self):
+        head = replace(self.big, request_id="z", arrival_s=0.5)
+        second = replace(self.small, request_id="a", arrival_s=0.5)
+        self.assertEqual(self.select("fcfs", candidates=[head, second]), ["z"])
+        # Either instantaneous KV, total public growth or remaining prefill budget can block the head.
+        for state in (
+            replace(self.state, available_blocks=3),
+            replace(self.state, reserve_blocks=20),
+            replace(self.state, prefill_tokens=20),
+        ):
+            self.assertEqual(self.select("fcfs", state, [head, second]), [])
+            self.assertEqual(self.select("fifo", state, [head, second]), ["a"])
+
+    def test_length_rank_uses_predicted_output_and_fcfs_ties(self):
+        def unexpected_service(*args):
+            self.fail("a baseline requested the deadline service estimate")
+
+        # Calibration makes the long prompt's predicted answer short.
+        predictor = LengthPredictor([(64, 2), (16, 90)])
+        scheduler = RecoveryAwareScheduler(predictor, 2, 3)
+        older = replace(self.small, arrival_s=0, deadline_s=0.1)
+        later = replace(self.big, arrival_s=3.5, deadline_s=999)
+        tie = replace(later, request_id="a")
+        decision = scheduler.plan(
+            [older, later, tie],
+            self.running,
+            replace(self.state, now_s=4, slots=3),
+            unexpected_service,
+            "length-based",
+        )
+        self.assertEqual(decision.admitted, ["big", "a", "small"])
+        capped = replace(self.state, max_new_tokens=2, slots=3)
+        self.assertEqual(
+            scheduler.plan(
+                [older, later, tie], self.running, capped, unexpected_service, "length-based"
+            ).admitted,
+            ["small", "big", "a"],
+        )
+
     def test_selected_candidates_share_one_forecast_and_budget(self):
         state = replace(self.state, slots=2, high_target_blocks=29)
         big2 = replace(self.big, request_id="big2", deadline_s=6.5)
@@ -189,7 +228,7 @@ class AdmissionTests(unittest.TestCase):
             ),
             ("big", 9, 3),
         )
-        for policy in ("fifo", "time-based", "drain", "space-based"):
+        for policy in ("fifo", "fcfs", "length-based", "time-based", "drain", "space-based"):
             self.assertEqual(
                 self.select(policy, replace(state, now_s=5, admissions_frozen=True)), []
             )
@@ -361,6 +400,39 @@ class WorkloadTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "overlap"):
                 burstgpt_trace(path, {**settings, "calibration_window_s": [0, 11]}, 0.5)
 
+    def test_burst_requires_multiple_arrivals_in_one_contiguous_episode(self):
+        points = [
+            Request(str(i), t, 2, 1, 20, "trace") for i, t in enumerate([0.1, 3.1, 3.2, 10.01])
+        ]
+        self.assertEqual(peak_window([points[0], points[-1]], 10.02, 1, 1.5), [])
+        # The final short bin has the highest instantaneous rate but contains one isolated arrival.
+        self.assertEqual(peak_window(points, 10.02, 1, 1.5), [(3, 4)])
+        adjacent = [replace(points[0], arrival_s=3.1), replace(points[1], arrival_s=4.1)]
+        self.assertEqual(peak_window(adjacent, 10, 1, 1.5), [(3, 5)])
+
+    def test_quick_comparison_uses_only_the_five_schedulers_and_real_source_ids(self):
+        config = load_config(ROOT / "configs/scheduler-quick.yaml")
+        config["workload"]["path"] = str(ROOT / config["workload"]["path"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "quick"
+            stats = run_experiment(config, path, {})
+            self.assertEqual(
+                list(stats), ["fcfs", "length-based", "time-based", "drain", "space-based"]
+            )
+            meta = json.loads((path / "run.json").read_text())
+            self.assertEqual(meta["calibration_requests"], 32)
+            self.assertEqual(
+                meta["workload"]["excluded_source_failures"], {"evaluation": 0, "calibration": 3}
+            )
+            with (path / "scheduler-comparison.csv").open() as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual([r["policy"] for r in rows], list(stats))
+            self.assertTrue(all(int(r["submitted"]) == 12 for r in rows))
+            self.assertEqual(
+                json.loads((path / "workload.jsonl").read_text().splitlines()[0])["request_id"],
+                "burstgpt-3943",
+            )
+
     def test_matrix_uses_one_workload_and_rejects_reused_output(self):
         config = load_config(ROOT / "configs/scheduler.yaml", scenario="mild")
         with tempfile.TemporaryDirectory() as directory:
@@ -368,7 +440,16 @@ class WorkloadTests(unittest.TestCase):
             runs = run_experiment(config, path, {})
             self.assertEqual(
                 set(runs),
-                {"fixed_high", "fixed_low", "pressure", "time-based", "drain", "space-based"},
+                {
+                    "fixed_high",
+                    "fixed_low",
+                    "pressure",
+                    "fcfs",
+                    "length-based",
+                    "time-based",
+                    "drain",
+                    "space-based",
+                },
             )
             cohorts = []
             for name, stats in runs.items():

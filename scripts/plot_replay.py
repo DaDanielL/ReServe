@@ -114,6 +114,8 @@ def comparison(folders, output):
     handles, rows = {}, []
     colors = {
         "pressure": "#596779",
+        "fcfs": "#543889",
+        "length-based": "#8a5431",
         "time-based": "#116b8e",
         "drain": "#a35726",
         "space-based": "#357343",

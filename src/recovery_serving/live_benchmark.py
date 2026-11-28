@@ -17,6 +17,7 @@ class Job:
     deadline: float
     cache: object = None
     tokens: list = field(default_factory=list)
+    admitted: float | None = None
     started: float | None = None
     first: float | None = None
     last: float | None = None
@@ -47,7 +48,10 @@ class Job:
             "prompt_group": self.prompt.group,
             "arrival_s": self.arrival,
             "deadline_s": self.deadline,
+            "admitted_s": self.admitted,
             "started_s": self.started,
+            "admission_wait_s": self.admitted - self.arrival if self.admitted is not None else None,
+            "dispatch_wait_s": self.started - self.admitted if self.admitted is not None else None,
             "first_token_s": self.first,
             "finished_s": self.last,
             "queue_s": self.started - self.arrival,
@@ -225,7 +229,7 @@ def run_policy(engine, prompts, online, profiles, device_mode, policy, opts, bur
             if next_job < len(jobs):
                 time.sleep(max(0, jobs[next_job].arrival - clock()))
             continue
-        service = profiles[profile_name(q, count)].service
+        profile = profiles[profile_name(q, count)]
         bound = high if device_mode == "high" else low
         reserved = sum(blocks(r.input_tokens + opts.max_new_tokens, block) for r in running)
         state = AdmissionState(
@@ -239,7 +243,7 @@ def run_policy(engine, prompts, online, profiles, device_mode, policy, opts, bur
             restores[0].live_limit_blocks,
             block,
             opts.max_new_tokens,
-            service(running[0], 1) if running else 0.0,
+            profile.decode_step_s or 0.0,
             next_restore=restore,
             hold_low_precision=restore is not None and len(waiting) >= opts.down_queue,
         )
@@ -248,11 +252,12 @@ def run_policy(engine, prompts, online, profiles, device_mode, policy, opts, bur
             [j.view(block) for j in waiting.values()],
             running,
             state,
-            service,
+            profile.service,
             policy,
         )
         decision_times.append(time.perf_counter_ns() - decision_start)
         admit = decision.admitted
+        admitted_at = clock()
         if waiting:
             event(
                 "admission_decision",
@@ -261,7 +266,9 @@ def run_policy(engine, prompts, online, profiles, device_mode, policy, opts, bur
                 **asdict(decision),
             )
         for key in admit:
-            active[key] = waiting.pop(key)
+            job = waiting.pop(key)
+            job.admitted = admitted_at
+            active[key] = job
         if not active:
             raise RuntimeError("No admissible work on an empty device")
         # Equal-length forwards use real tensor batching with unpadded KV. Other groups
@@ -313,6 +320,8 @@ def run_policy(engine, prompts, online, profiles, device_mode, policy, opts, bur
         "generated_tokens_per_s": sum(r["generated_tokens"] for r in rows) / elapsed,
         "p95_ttft_s": percentile([r["ttft_s"] for r in rows], 0.95),
         "p95_tpot_s": percentile([r["tpot_s"] for r in rows if r["tpot_s"] is not None], 0.95),
+        "p95_admission_wait_s": percentile([r["admission_wait_s"] for r in rows], 0.95),
+        "p95_dispatch_wait_s": percentile([r["dispatch_wait_s"] for r in rows], 0.95),
         "p95_queue_s": percentile([r["queue_s"] for r in rows], 0.95),
         "p95_e2e_natural_s": percentile([r["e2e_s"] for r in rows if r["status"] == "eos"], 0.95),
         "decision_p95_us": percentile(decision_times, 0.95) / 1000,

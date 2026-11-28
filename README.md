@@ -8,6 +8,26 @@ ESE6800 research starter for Daniel Lin and Zichen Fu.
 return to higher weight precision after a traffic burst, while preserving
 deadline goodput and fair treatment of long requests?
 
+## Get a small scheduler comparison locally
+
+From the repository root with Python 3.10 or later, run:
+
+```powershell
+python -m pip install -e .
+python scripts/run_reserve_experiments.py quick
+```
+
+Open `results/device-suite/quick-cpu/scheduler-comparison.csv`. It compares **FCFS, length-based, time-based, drain, and space-based** once on 12 public BurstGPT requests with 32 separate calibration requests. The excerpt ships in the repository. Arrivals and token counts come from the trace. Service times and device capacity use the CPU replay fixture. Only scheduler decision overhead measures time on the local processor. [Sample provenance](data/README.md)
+
+For a short measurement using actual Qwen weights on your NVIDIA GPU, use the existing GPU environment:
+
+```powershell
+python -m pip install -e ".[live]"
+python scripts/run_reserve_experiments.py quick-live
+```
+
+Open `results/device-suite/quick-live-s42/live-comparison.csv`. This uses four calibration prompts, six evaluation prompts, one repetition per scheduler, at most two active requests, 128 input tokens and 32 generated tokens per request. Cached model and prompt files are reused. An answer that reaches the cap without EOS contributes zero to deadline goodput. Use `--out` for a fresh output root.
+
 ## Run the actual Qwen scheduler
 
 Install the PyTorch build for your CPU or NVIDIA driver, then run from this branch:
@@ -17,7 +37,7 @@ python -m pip install -e ".[live]"
 python -m recovery_serving.live --device cuda:0 --output results/qwen-local
 ```
 
-The command downloads the pinned Qwen2.5-1.5B-Instruct checkpoint and public workload, profiles disjoint prompts, freezes request deadlines, and executes all six policies on one device. For CPU use `--device cpu`. The first GPU run uses FP16. The flags `--source qwen-math` and `--deadline-mode artifact` select the public Qwen math cohort and the JITServe stored benchmark budgets, respectively. Artifact budgets apply to JITServe prompts. [Local run guide and paper evidence](docs/live-experiment.md) · [Kaggle GPU notebook](notebooks/kaggle_live.ipynb)
+The command downloads the pinned Qwen2.5-1.5B-Instruct checkpoint and public workload, profiles disjoint prompts, freezes request deadlines, and executes the five admission policies and three system controls on one device. For CPU use `--device cpu`. The first GPU run uses FP16. The flags `--source qwen-math` and `--deadline-mode artifact` select the public Qwen math cohort and the JITServe stored benchmark budgets, respectively. Artifact budgets apply to JITServe prompts. [Local run guide and paper evidence](docs/live-experiment.md) · [Kaggle GPU notebook](notebooks/kaggle_live.ipynb)
 
 The scheduler policies are named `time-based` (deadline slack) and `space-based` (deadline slack with a cache forecast for the next layer to restore). Commands and YAML also accept their historical names, `cost` and `recovery`. New runs use the current names for directories, summaries, and plots. The report scripts can read earlier run directories. The outcome `recovery_s` measures the return to high precision.
 
@@ -42,8 +62,8 @@ Append `--plan` to either command to preview the cases before running them.
 - A CPU-only mock backend and FIFO / earliest-deadline-first client admission.
 - Per-request timings, an event log, configuration and Git metadata, and summary metrics.
 - A Kaggle launcher, plotting script, environment check, and GitHub CPU checks.
-- A deterministic CPU replay with time-based, drain, and space-based admission.
-- Six matched comparisons, synthetic bursts, a BurstGPT CSV reader, per-request and recovery metrics, and plots.
+- A deterministic CPU replay with FCFS, predicted-length, time-based, drain, and space-based admission.
+- Eight matched configurations, synthetic bursts, a BurstGPT CSV reader, per-request and recovery metrics, and plots.
 
 The mock backend uses artificial sleeps to check the client harness. The replay backend
 models individual prefill and decode steps on a logical clock. Its default GPU timings,

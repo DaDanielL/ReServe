@@ -10,7 +10,13 @@ from tempfile import TemporaryDirectory
 
 from .metrics import summarize_replay
 from .replay import Replay, ReplayLayer, ReplaySettings, StepTiming
-from .scheduling import LengthPredictor, OnlineRequest, RecoveryAwareScheduler, canonical_policy
+from .scheduling import (
+    SCHEDULER_POLICIES,
+    LengthPredictor,
+    OnlineRequest,
+    RecoveryAwareScheduler,
+    canonical_policy,
+)
 from .workload import (
     burstgpt_trace,
     generate_trace,
@@ -24,9 +30,7 @@ VARIANTS = {
     "fixed_high": ("high", "fifo"),
     "fixed_low": ("low", "fifo"),
     "pressure": ("dynamic", "fifo"),
-    "time-based": ("dynamic", "time-based"),
-    "drain": ("dynamic", "drain"),
-    "space-based": ("dynamic", "space-based"),
+    **{policy: ("dynamic", policy) for policy in SCHEDULER_POLICIES},
 }
 
 
@@ -42,11 +46,11 @@ def prepare(config):
             derived = []
             for r in trace:
                 observed = OnlineRequest(r.request_id, r.arrival_s, 0.0, r.input_tokens)
-                length = trained.remaining(observed)
+                length = min(config["replay"]["max_new_tokens"], trained.remaining(observed))
                 derived.append(replace(r, deadline_s=r.arrival_s + 0.25 + (length - 1) * 0.10))
             trace = derived
             meta["deadline_rule"] = (
-                "distserve-chat: 0.25s + 0.10s per predicted token after the first"
+                "distserve-chat: 0.25s + 0.10s per predicted token after the first, up to the public generation cap"
             )
         bursts = peak_window(trace, window, workload["burst_bin_s"], workload["burst_factor"])
     else:
@@ -87,7 +91,12 @@ def run_experiment(config: dict, output: Path, environment: dict) -> dict:
     estimates = ((p, min(s.max_new_tokens, max(1, round(n * scale)))) for p, n in calibration)
     predictor = LengthPredictor(estimates, s.quantile)
     policy = config["policy"]
-    variants = VARIANTS if policy == "compare" else {policy: VARIANTS[policy]}
+    if policy == "compare":
+        variants = VARIANTS
+    elif policy == "compare-schedulers":
+        variants = {name: VARIANTS[name] for name in SCHEDULER_POLICIES}
+    else:
+        variants = {policy: VARIANTS[policy]}
     horizon = window + s.followup_s
     raw = trace_lines(trace)
     cal = json.dumps(calibration, separators=(",", ":")) + "\n"
@@ -134,11 +143,57 @@ def run_experiment(config: dict, output: Path, environment: dict) -> dict:
                 writer.writerows(result.rows)
             summaries[name] = summarize_replay(result, horizon, bursts, s, mode)
             (folder / "summary.json").write_text(json.dumps(summaries[name], indent=2) + "\n")
+        if len(summaries) > 1:
+            write_scheduler_comparison(staging / "scheduler-comparison.csv", summaries)
         (staging / "summary.json").write_text(json.dumps(summaries, indent=2) + "\n")
         if output.exists():
             raise FileExistsError(output)
         staging.rename(output)
     return summaries
+
+
+def write_scheduler_comparison(path: Path, summaries: dict) -> None:
+    """A spreadsheet-ready replay comparison with one row per policy and burst episode."""
+    fields = (
+        "measurement_kind",
+        "submitted",
+        "completed",
+        "on_time_completed",
+        "deadline_attainment",
+        "deadline_goodput_rps",
+        "p95_ttft_s",
+        "p95_tbt_s",
+        "p95_queue_s",
+        "p95_e2e_s",
+        "token_throughput_s",
+        "scheduler_p95_us",
+    )
+    with path.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(
+            stream,
+            fieldnames=[
+                "policy",
+                *fields,
+                "burst_start_s",
+                "burst_end_s",
+                "recovery_status",
+                "recovery_s",
+            ],
+        )
+        writer.writeheader()
+        for policy, stats in summaries.items():
+            common = {field: stats[field] for field in fields}
+            for episode in stats["recovery"] or [{"status": "no_burst"}]:
+                writer.writerow(
+                    {
+                        "policy": policy,
+                        **common,
+                        "burst_start_s": episode.get("burst_start_s"),
+                        "burst_end_s": episode.get("burst_end_s"),
+                        "recovery_status": episode["status"],
+                        "recovery_s": episode.get("recovery_s"),
+                    }
+                )
 
 
 REQUEST_COLUMNS = (

@@ -18,5 +18,6 @@ wandb/
 *.pth
 data/*
 !data/README.md
+!data/burstgpt-scheduler-sample.csv
 results/*
 !results/README.md

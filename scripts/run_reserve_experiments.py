@@ -1,6 +1,7 @@
 """Run ReServe's scheduler experiments from a checkout of ReServe.
 
-From the repository root, run python scripts/run_reserve_experiments.py pilot.
+For the smallest offline run, use python scripts/run_reserve_experiments.py quick.
+For a small wall-clock Qwen measurement on your GPU, use quick-live.
 Use --plan to print the commands or --help for settings. Run stages sequentially.
 A comparison lasts until all its policies/repetitions have finished. Completed
 comparisons resume on rerun. The repository's live runner restarts an interrupted
@@ -49,7 +50,9 @@ def launch(opts):
     )
     phases = STAGES if opts.stage == "all" else [opts.stage]
     gpu_info = None
-    if not opts.plan and any(phase in phases for phase in ("gpu", "pilot", "extended")):
+    if not opts.plan and any(
+        phase in phases for phase in ("quick-live", "gpu", "pilot", "extended")
+    ):
         import torch
 
         if not torch.cuda.is_available():
@@ -127,14 +130,51 @@ def launch(opts):
         data,
         "--seed",
         opts.seed,
-        "--max-prompt-tokens",
-        512,
     ]
     if opts.model_dir:
         live += ["--model-dir", opts.model_dir.resolve()]
     jit = live + ["--source", "jitserve", "--max-new-tokens", cap, "--high-kv-tokens", high]
     full = ["--calibration", 24, "--requests", 24, "--repeats", opts.repeats]
     seed_tag = f"s{opts.seed}"
+    if "quick" in phases:
+        target = run_case("quick-cpu", REPLAY + ["--config", "configs/scheduler-quick.yaml"])
+        print("Scheduler results:", target / "scheduler-comparison.csv", flush=True)
+    if "quick-live" in phases:
+        from recovery_serving.scheduling import SCHEDULER_POLICIES
+
+        target = run_case(
+            "quick-live-" + seed_tag,
+            live
+            + [
+                "--source",
+                "jitserve",
+                "--arrival-trace",
+                repo / "data/burstgpt-scheduler-sample.csv",
+                "--burst-start",
+                126000,
+                "--arrival-scale",
+                opts.scale,
+                "--calibration",
+                4,
+                "--requests",
+                6,
+                "--repeats",
+                1,
+                "--batch-size",
+                2,
+                "--max-prompt-tokens",
+                128,
+                "--max-new-tokens",
+                32,
+                "--high-kv-tokens",
+                high,
+                "--variants",
+                *SCHEDULER_POLICIES,
+            ],
+            live=True,
+        )
+        print("Scheduler results:", target / "live-comparison.csv", flush=True)
+
     if "pilot" in phases:
         # Both pilot cohorts are prefixes of the eventual 24 calibration prompts.
         # The evaluation prompts and arrival window are held out from tuning.
@@ -284,7 +324,7 @@ def main():
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    p.add_argument("stage", choices=[*STAGES, "all"])
+    p.add_argument("stage", choices=["quick", "quick-live", *STAGES, "all"])
     p.add_argument(
         "--repo",
         type=Path,
@@ -357,13 +397,7 @@ def write_live_csv(output_folder):
     folder = Path(output_folder)
     runs = live_runs(folder)
 
-    def percentile99(values):
-        if not values:
-            return None
-        values.sort()
-        index = (len(values) - 1) * 0.99
-        lo, hi = math.floor(index), math.ceil(index)
-        return values[lo] + (values[hi] - values[lo]) * (index - lo)
+    from recovery_serving.metrics import percentile
 
     group_fields = (
         "requests",
@@ -389,10 +423,12 @@ def write_live_csv(output_folder):
         common.update({field: stats[field] for field in group_fields})
         common.update(
             {
-                "p99_ttft_s": percentile99([r["ttft_s"] for r in requests]),
-                "p99_e2e_natural_s": percentile99(
-                    [r["e2e_s"] for r in requests if r["status"] == "eos"]
+                "p99_ttft_s": percentile([r["ttft_s"] for r in requests], 0.99),
+                "p99_e2e_natural_s": percentile(
+                    [r["e2e_s"] for r in requests if r["status"] == "eos"], 0.99
                 ),
+                "p95_admission_wait_s": stats.get("p95_admission_wait_s"),
+                "p95_dispatch_wait_s": stats.get("p95_dispatch_wait_s"),
                 "long_offered": long_group["offered"],
                 "long_on_time": long_group["on_time"],
                 "long_capped": long_group["length_capped"],
@@ -527,6 +563,8 @@ def write_live_plots(folder):
         "fixed_high": "#6b6b6b",
         "fixed_low": "#a66f18",
         "pressure": "#7762ab",
+        "fcfs": "#543889",
+        "length-based": "#8a5431",
         "time-based": "#37669d",
         "drain": "#189383",
         "space-based": "#ba462b",
@@ -547,7 +585,7 @@ def write_live_plots(folder):
                 paired.setdefault(key, {})[policy] = (x, goodput)
                 timed.scatter(x, goodput, color=colors[policy], s=36, zorder=3, alpha=0.85)
             else:
-                offset = 0.055 * (list(colors).index(policy) - 2.5)
+                offset = 0.055 * (list(colors).index(policy) - (len(colors) - 1) / 2)
                 other.scatter(
                     statuses.index(status) + offset, goodput, color=colors[policy], s=36, alpha=0.8
                 )

@@ -159,7 +159,7 @@ def main():
     parser.add_argument(
         "--policy",
         type=canonical_policy,
-        choices=["compare", *VARIANTS],
+        choices=["compare", "compare-schedulers", *VARIANTS],
         help="run a replay comparison or one variant",
     )
     parser.add_argument(
