@@ -1,7 +1,7 @@
 """Run ReServe's scheduler experiments from a checkout of ReServe.
 
-For the smallest offline run, use python scripts/run_reserve_experiments.py quick.
-For a small wall-clock Qwen measurement on your GPU, use quick-live.
+Use quick (also called quick-live) to measure Qwen on a CUDA GPU.
+Use all for the full GPU suite. The replay and quick-replay stages run CPU simulations.
 Use --plan to print the commands or --help for settings. Run stages sequentially.
 A comparison lasts until all its policies/repetitions have finished. Completed
 comparisons resume on rerun. The repository's live runner restarts an interrupted
@@ -21,7 +21,7 @@ from pathlib import Path
 
 LIVE = ["-m", "recovery_serving.live"]
 REPLAY = ["-m", "recovery_serving.run"]
-STAGES = ("pilot", "replay", "gpu", "extended")
+GPU_STAGES = ("pilot", "gpu", "extended")
 
 
 def git(repo, *args):
@@ -48,12 +48,17 @@ def launch(opts):
     env = dict(
         os.environ, PYTHONPATH=str(repo / "src") + os.pathsep + os.environ.get("PYTHONPATH", "")
     )
-    phases = STAGES if opts.stage == "all" else [opts.stage]
+    phases = GPU_STAGES if opts.stage == "all" else [opts.stage]
     gpu_info = None
     if not opts.plan and any(
-        phase in phases for phase in ("quick-live", "gpu", "pilot", "extended")
+        phase in phases for phase in ("quick", "quick-live", "gpu", "pilot", "extended")
     ):
-        import torch
+        try:
+            import torch
+        except ModuleNotFoundError as exc:
+            raise SystemExit(
+                "This experiment requires a CUDA-enabled PyTorch installation."
+            ) from exc
 
         if not torch.cuda.is_available():
             raise SystemExit(
@@ -108,6 +113,13 @@ def launch(opts):
                 subprocess.run(cmd, cwd=repo, env=env, check=True, stdout=output_log)
         if live:
             write_live_csv(target)
+            if not all(
+                (target / f).is_file()
+                for f in ("predictor-calibration.csv", "prediction-results.csv")
+            ):
+                from recovery_serving.prediction_data import export_prediction_data
+
+                export_prediction_data(target)
             if figs:
                 write_live_plots(target)
             summary = json.loads((target / "summary.json").read_text(encoding="utf-8"))
@@ -120,7 +132,7 @@ def launch(opts):
         return target
 
     high = opts.high_kv_tokens
-    cap = opts.max_new_tokens
+    cap = opts.max_new_tokens or 256
     live = LIVE + [
         "--device",
         "cuda:0",
@@ -136,10 +148,10 @@ def launch(opts):
     jit = live + ["--source", "jitserve", "--max-new-tokens", cap, "--high-kv-tokens", high]
     full = ["--calibration", 24, "--requests", 24, "--repeats", opts.repeats]
     seed_tag = f"s{opts.seed}"
-    if "quick" in phases:
+    if "quick-replay" in phases:
         target = run_case("quick-cpu", REPLAY + ["--config", "configs/scheduler-quick.yaml"])
         print("Scheduler results:", target / "scheduler-comparison.csv", flush=True)
-    if "quick-live" in phases:
+    if "quick" in phases or "quick-live" in phases:
         from recovery_serving.scheduling import SCHEDULER_POLICIES
 
         target = run_case(
@@ -165,7 +177,7 @@ def launch(opts):
                 "--max-prompt-tokens",
                 128,
                 "--max-new-tokens",
-                32,
+                opts.max_new_tokens or 32,
                 "--high-kv-tokens",
                 high,
                 "--variants",
@@ -174,6 +186,8 @@ def launch(opts):
             live=True,
         )
         print("Scheduler results:", target / "live-comparison.csv", flush=True)
+        print("Length predictor training data:", target / "predictor-calibration.csv", flush=True)
+        print("Held-out predictions and outcomes:", target / "prediction-results.csv", flush=True)
 
     if "pilot" in phases:
         # Both pilot cohorts are prefixes of the eventual 24 calibration prompts.
@@ -324,7 +338,9 @@ def main():
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    p.add_argument("stage", choices=["quick", "quick-live", *STAGES, "all"])
+    p.add_argument(
+        "stage", choices=["quick", "quick-live", *GPU_STAGES, "all", "quick-replay", "replay"]
+    )
     p.add_argument(
         "--repo",
         type=Path,
@@ -353,7 +369,9 @@ def main():
         help="Nominal multiplier on real BurstGPT interarrival gaps",
     )
     p.add_argument(
-        "--max-new-tokens", type=int, default=256, help="JITServe generation cap (math uses 2048)"
+        "--max-new-tokens",
+        type=int,
+        help="JITServe output cap (default 32 for quick and 256 for full runs; math uses 2048)",
     )
     p.add_argument(
         "--high-kv-tokens", type=int, default=1024, help="JITServe high-mode logical KV allowance"
@@ -371,7 +389,7 @@ def main():
         opts.repeats < 1
         or not math.isfinite(opts.scale)
         or opts.scale <= 0
-        or opts.max_new_tokens < 2
+        or (opts.max_new_tokens is not None and opts.max_new_tokens < 2)
     ):
         p.error("Use positive repeats and arrival scale, and an output cap of at least two tokens.")
     launch(opts)
@@ -396,6 +414,9 @@ def write_live_csv(output_folder):
     """Summarize a live run. Paired differences use time-based admission as the baseline."""
     folder = Path(output_folder)
     runs = live_runs(folder)
+    manifest = folder / "run.json"
+    metadata = json.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() else {}
+    hardware = metadata.get("hardware", {})
 
     from recovery_serving.metrics import percentile
 
@@ -419,7 +440,15 @@ def write_live_csv(output_folder):
         baseline_stats = reference[1] if reference else None
         requests = json.loads((path / "requests.json").read_text(encoding="utf-8"))
         long_group = stats["by_reference_length"]["long"]
-        common = {"repeat": repeat, "policy": policy}
+        common = {
+            "repeat": repeat,
+            "policy": policy,
+            "measurement_kind": metadata.get("measurement_kind"),
+            "device": hardware.get("device"),
+            "device_name": hardware.get("device_name"),
+            "model": hardware.get("model"),
+            "model_revision": hardware.get("revision"),
+        }
         common.update({field: stats[field] for field in group_fields})
         common.update(
             {

@@ -10,23 +10,23 @@ deadline goodput and fair treatment of long requests?
 
 ## Get a small scheduler comparison locally
 
-From the repository root with Python 3.10 or later, run:
-
-```powershell
-python -m pip install -e .
-python scripts/run_reserve_experiments.py quick
-```
-
-Open `results/device-suite/quick-cpu/scheduler-comparison.csv`. It compares **FCFS, length-based, time-based, drain, and space-based** once on 12 public BurstGPT requests with 32 separate calibration requests. The excerpt ships in the repository. Arrivals and token counts come from the trace. Service times and device capacity use the CPU replay fixture. Only scheduler decision overhead measures time on the local processor. [Sample provenance](data/README.md)
-
-For a short measurement using actual Qwen weights on your NVIDIA GPU, use the existing GPU environment:
+From the repository root, use a Python environment with CUDA-enabled PyTorch:
 
 ```powershell
 python -m pip install -e ".[live]"
-python scripts/run_reserve_experiments.py quick-live
+python scripts/run_reserve_experiments.py quick
 ```
 
-Open `results/device-suite/quick-live-s42/live-comparison.csv`. This uses four calibration prompts, six evaluation prompts, one repetition per scheduler, at most two active requests, 128 input tokens and 32 generated tokens per request. Cached model and prompt files are reused. An answer that reaches the cap without EOS contributes zero to deadline goodput. Use `--out` for a fresh output root.
+This runs **FCFS, length-based, time-based, drain, and space-based** on Qwen2.5-1.5B-Instruct on your GPU. `quick-live` is an alias. Four separate prompts supply measured predictor training data. Each scheduler then serves the same six new prompts with up to two active requests, 128 input tokens and 32 output tokens per request. The arrival gaps come from BurstGPT and use a scale of 0.02 by default. [Trace provenance](data/README.md)
+
+Open `results/device-suite/quick-live-s42/` to see:
+
+- `run.json` records the CUDA device, model revision, software versions and settings.
+- `predictor-calibration.csv` gives one row per high-precision training prompt with its Qwen input length, observed output length, stop reason and measured timings.
+- `prediction-results.csv` pairs each held-out prompt’s frozen output-length prediction with its observed output for each scheduler and repetition. A natural length error is available when Qwen emits its end-of-sequence token.
+- `live-comparison.csv` gives the aggregate scheduler results.
+
+To export those two prediction CSVs from an earlier completed CUDA run, use `python -m recovery_serving.prediction_data results/device-suite/gpu-jit-nominal-s42`. This reads the original measurements without loading the model. Use `--out` for a new run after changing the code or token cap. The offline CPU simulation is available as `quick-replay` and writes to `quick-cpu/`.
 
 ## Run the actual Qwen scheduler
 
@@ -52,7 +52,7 @@ python -m pip install -e ".[live,analysis]"
 python scripts/run_reserve_experiments.py pilot
 ```
 
-After the pilot finishes, run `python scripts/run_reserve_experiments.py all`.
+After the pilot finishes, run `python scripts/run_reserve_experiments.py all` for the full CUDA suite.
 The suite reuses completed comparisons with matching settings in `results/device-suite`.
 Append `--plan` to either command to preview the cases before running them.
 

@@ -15,6 +15,7 @@ from .live_benchmark import profile_prompts, run_policy, warmup
 from .live_data import SOURCES, Profile, arrival_trace, digest, load_prompts, split_prompts
 from .metrics import percentile
 from .precision import profile_name
+from .prediction_data import export_prediction_data
 from .run import environment
 from .scheduling import OnlineRequest, canonical_policy
 from .workload import peak_window
@@ -272,6 +273,8 @@ def main(argv=None):
         staging = Path(tmp) / "report"
         staging.mkdir()
         execute(a, staging, engine)
+        if engine.device.type == "cuda":
+            export_prediction_data(staging)
         if output.exists():
             raise FileExistsError(output)
         staging.rename(output)

@@ -19,5 +19,6 @@ wandb/
 data/*
 !data/README.md
 !data/burstgpt-scheduler-sample.csv
+!data/qwen-jitserve-prediction-inputs.csv
 results/*
 !results/README.md

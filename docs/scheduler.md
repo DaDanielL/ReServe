@@ -71,7 +71,7 @@ An episode is `no_switch` if there was no relevant low-mode interval, `censored`
 
 ## Reproduce the comparisons
 
-Run `python scripts/run_reserve_experiments.py quick` for five admission policies on a bundled BurstGPT excerpt. Open `results/device-suite/quick-cpu/scheduler-comparison.csv` for one row per policy and detected burst. `--policy compare-schedulers` selects these same five for another replay. `--policy compare` adds the three existing controls. [Trace provenance](../data/README.md)
+Run `python scripts/run_reserve_experiments.py quick` for a five-policy CUDA measurement with separate real Qwen calibration and held-out prediction CSVs. For an offline simulation on the bundled BurstGPT excerpt, use `quick-replay` and open `results/device-suite/quick-cpu/scheduler-comparison.csv`. In the replay runner, `--policy compare-schedulers` selects these same five policies and `--policy compare` adds the three system controls. [CUDA outputs](live-experiment.md) · [Trace provenance](../data/README.md)
 
 From the repository root, install the analysis extra and give each run a new results directory.
 

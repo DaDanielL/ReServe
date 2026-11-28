@@ -14,7 +14,8 @@ from recovery_serving.live import execute, parser, supplied_budgets, validate
 from recovery_serving.live_benchmark import run_policy
 from recovery_serving.live_data import Encoded, Profile, Prompt, arrival_trace, split_prompts
 from recovery_serving.precision import PrecisionMode
-from recovery_serving.scheduling import SCHEDULER_POLICIES, OnlineRequest
+from recovery_serving.prediction_data import export_prediction_data
+from recovery_serving.scheduling import SCHEDULER_POLICIES, LengthPredictor, OnlineRequest
 from scripts.run_reserve_experiments import live_runs, write_live_csv
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -249,6 +250,7 @@ class LiveExecution(unittest.TestCase):
             with write_live_csv(out).open() as stream:
                 reported = list(csv.DictReader(stream))
             self.assertEqual({r["policy"] for r in reported}, set(SCHEDULER_POLICIES))
+            self.assertTrue(all(r["device"] == "cpu" for r in reported))
             for (_, policy), (folder, stats) in live_runs(out).items():
                 with self.subTest(policy=policy):
                     self.assertEqual(
@@ -259,6 +261,48 @@ class LiveExecution(unittest.TestCase):
                         ids,
                     )
                     self.assertEqual(stats["requests"], 6)
+
+            # This fixture checks the data joins and censorship without running a model.
+            with self.assertRaisesRegex(ValueError, "CUDA"):
+                export_prediction_data(out)
+            run_path = out / "run.json"
+            meta = json.loads(run_path.read_text())
+            meta["hardware"] = {
+                "device": "cuda:0",
+                "device_name": "unit-test fixture",
+                "model": "fixture",
+                "revision": "fixture",
+                "cuda_runtime": "fixture",
+            }
+            run_path.write_text(json.dumps(meta))
+            request_path = out / "rep-01-fcfs" / "requests.json"
+            request_path.write_text(json.dumps(json.loads(request_path.read_text())[::-1]))
+            self.assertEqual(
+                export_prediction_data(out),
+                {"predictor-calibration.csv": 4, "prediction-results.csv": 30},
+            )
+            with (out / "predictor-calibration.csv").open() as f:
+                history = list(csv.DictReader(f))
+            predictor = LengthPredictor(
+                (int(r["qwen_input_tokens"]), int(r["observed_output_tokens"])) for r in history
+            )
+            with (out / "prediction-results.csv").open() as f:
+                predictions = list(csv.DictReader(f))
+            self.assertTrue({r["source_id"] for r in history}.isdisjoint(ids))
+            self.assertEqual({r["stop_reason"] for r in predictions}, {"eos", "length_cap"})
+            for r in predictions:
+                online = OnlineRequest(r["source_id"], 0, 0, int(r["qwen_input_tokens"]))
+                self.assertEqual(int(r["predicted_output_tokens"]), predictor.remaining(online))
+                obs = int(r["observed_output_tokens"])
+                expected = str(abs(predictor.remaining(online) - obs))
+                self.assertEqual(
+                    r["natural_absolute_error_tokens"],
+                    expected if r["stop_reason"] == "eos" else "",
+                )
+            calibration[0]["prompt_group"] = manifest[0]["prompt_group"]
+            (out / "calibration-inputs.json").write_text(json.dumps(calibration))
+            with self.assertRaisesRegex(ValueError, "overlap"):
+                export_prediction_data(out)
 
     def test_wall_clock_scoring_counts_capped_requests_and_recovery(self):
         prompts = [Encoded(row("a", 1), [1], "x"), Encoded(row("b", 2), [2], "y")]
