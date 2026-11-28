@@ -103,7 +103,8 @@ class AdmissionState:
 
     reserve_blocks is the remaining public growth allowance. high_target_blocks is
     the legacy single-group target. next_restore describes the next committed layer.
-    admissions_frozen covers any boundary at which the controller cannot admit work.
+    hold_low_precision releases the soft restore reservation for a burst or a batch
+    assigned to reduced precision. admissions_frozen covers any boundary at which the controller cannot admit work.
     """
 
     now_s: float
@@ -119,6 +120,7 @@ class AdmissionState:
     deferral_s: float = 0.0
     next_restore: RestoreStep | None = None
     admissions_frozen: bool = False
+    hold_low_precision: bool = False
 
 
 @dataclass(frozen=True)
@@ -188,7 +190,11 @@ class RecoveryAwareScheduler:
 
         recovering = state.recovery_pressure and state.mode == PrecisionMode.LOW
         projected = 0.0
-        if policy == "space-based" and state.mode == PrecisionMode.LOW:
+        if (
+            policy == "space-based"
+            and state.mode == PrecisionMode.LOW
+            and not state.hold_low_precision
+        ):
             if state.next_restore is not None:
                 # A reduced configuration already has a next restore target during the burst.
                 # Protect the earliest predicted boundary at which running work alone fits.

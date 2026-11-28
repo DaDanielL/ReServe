@@ -460,6 +460,8 @@ class Replay:
                 s.max_new_tokens,
                 timing.step(0, len(old), context),
                 next_restore=self.next_restore,
+                hold_low_precision=self.next_restore is not None
+                and len(self.waiting) >= s.down_queue,
             )
             waiting = [r.view(s.block_tokens) for r in self.waiting.values()]
             started = perf_counter_ns()
@@ -471,6 +473,7 @@ class Replay:
                     "admission_decision",
                     q=self.level,
                     restore_target=self.next_restore.target if self.next_restore else None,
+                    hold_low_precision=state.hold_low_precision,
                     **asdict(decision),
                 )
             prefill = 0

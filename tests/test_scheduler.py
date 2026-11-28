@@ -147,6 +147,20 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual((decision.admitted, decision.forecast_deferred), (["small"], ["big"]))
             self.assertIsNone(decision.memory_blocked)
 
+    def test_burst_or_assigned_low_precision_batch_can_use_released_space(self):
+        state = replace(
+            self.state, next_restore=RestoreStep("layer", 50, 24, 26), hold_low_precision=True
+        )
+
+        def decide(st):
+            return self.scheduler.plan([self.big, self.small], self.running, st, lambda r, n: 0)
+
+        burst = decide(state)
+        self.assertEqual((burst.admitted, burst.forecast_step), (["big"], None))
+        self.assertEqual(decide(replace(state, hold_low_precision=False)).admitted, ["small"])
+        self.assertEqual(decide(replace(state, available_blocks=3)).admitted, ["small"])
+        self.assertEqual(decide(replace(state, admissions_frozen=True)).admitted, [])
+
     def test_protect_first_crossing_or_zero_marginal_load_at_horizon(self):
         model = LengthPredictor([(128, 10), (64, 100), (16, 1)])
         state = replace(self.state, next_restore=RestoreStep("layer", 40, 6, 34))

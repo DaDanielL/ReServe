@@ -241,6 +241,7 @@ def run_policy(engine, prompts, online, profiles, device_mode, policy, opts, bur
             opts.max_new_tokens,
             service(running[0], 1) if running else 0.0,
             next_restore=restore,
+            hold_low_precision=restore is not None and len(waiting) >= opts.down_queue,
         )
         decision_start = time.perf_counter_ns()
         decision = scheduler.plan(
@@ -256,6 +257,7 @@ def run_policy(engine, prompts, online, profiles, device_mode, policy, opts, bur
             event(
                 "admission_decision",
                 restore_target=state.next_restore.target if state.next_restore else None,
+                hold_low_precision=state.hold_low_precision,
                 **asdict(decision),
             )
         for key in admit:
