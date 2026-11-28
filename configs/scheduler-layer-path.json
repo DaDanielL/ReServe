@@ -1,0 +1,23 @@
+{
+  "source": "Artificial two-layer CPU replay fixture. Capacities are logical KV blocks and copy durations are seconds.",
+  "layers": [
+    {
+      "name": "fixture-layer-A",
+      "capacity_blocks": 120,
+      "drop_extra_blocks": 0,
+      "restore_extra_blocks": 64,
+      "drop_s": 0.006,
+      "restore_s": 0.016,
+      "timing": {"step_s": 0.00205, "prefill_token_s": 0.000031, "decode_request_s": 0.000145}
+    },
+    {
+      "name": "fixture-layer-B",
+      "capacity_blocks": 180,
+      "drop_extra_blocks": 0,
+      "restore_extra_blocks": 68,
+      "drop_s": 0.004,
+      "restore_s": 0.012,
+      "timing": {"step_s": 0.0021, "prefill_token_s": 0.000032, "decode_request_s": 0.00015}
+    }
+  ]
+}
