@@ -152,8 +152,11 @@ def launch(opts):
         target = run_case("quick-cpu", REPLAY + ["--config", "configs/scheduler-quick.yaml"])
         print("Scheduler results:", target / "scheduler-comparison.csv", flush=True)
     if "quick" in phases or "quick-live" in phases:
-        from recovery_serving.scheduling import SCHEDULER_POLICIES
+        from recovery_serving.scheduler.admission import SCHEDULER_POLICIES
 
+        variants = (
+            (*SCHEDULER_POLICIES, "pressure") if opts.include_pressure else SCHEDULER_POLICIES
+        )
         target = run_case(
             "quick-live-" + seed_tag,
             live
@@ -181,7 +184,7 @@ def launch(opts):
                 "--high-kv-tokens",
                 high,
                 "--variants",
-                *SCHEDULER_POLICIES,
+                *variants,
             ],
             live=True,
         )
@@ -380,11 +383,18 @@ def main():
         "--model-dir", type=Path, help="Optional pinned offline Qwen checkpoint directory"
     )
     p.add_argument(
+        "--include-pressure",
+        action="store_true",
+        help="Include the pressure baseline in the quick CUDA comparison",
+    )
+    p.add_argument(
         "--plan",
         action="store_true",
         help="List commands without downloading inputs or running models",
     )
     opts = p.parse_args()
+    if opts.include_pressure and opts.stage not in ("quick", "quick-live"):
+        p.error("--include-pressure is only supported by quick and quick-live.")
     if (
         opts.repeats < 1
         or not math.isfinite(opts.scale)

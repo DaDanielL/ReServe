@@ -5,9 +5,9 @@ from pathlib import Path
 
 import yaml
 
-from .experiment import VARIANTS
-from .replay import ReplaySettings, StepTiming
-from .scheduling import canonical_policy
+from .scheduler.admission import canonical_policy
+from .scheduler.experiment import VARIANTS
+from .scheduler.replay import ReplaySettings, StepTiming
 
 
 def _positive(value):

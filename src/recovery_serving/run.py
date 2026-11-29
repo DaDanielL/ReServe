@@ -14,9 +14,9 @@ from time import perf_counter
 
 from .backends.mock import MockBackend
 from .config import load_config
-from .experiment import VARIANTS, run_experiment
 from .metrics import summarize
-from .scheduling import canonical_policy, priority
+from .scheduler.admission import canonical_policy, priority
+from .scheduler.experiment import VARIANTS, run_experiment
 from .workload import generate_trace
 
 
