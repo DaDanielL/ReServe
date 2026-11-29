@@ -4,6 +4,14 @@ Keep versioned descriptions of workload sources here. Large traces, datasets, an
 model weights are ignored by Git. Each measured run should retain the exact trace
 or its immutable source revision and hash. Avoid committing private prompt text.
 
+## Precision simulator inputs
+
+[`precision/README.md`](precision/README.md) identifies the accepted calibration ZIP
+and its expected SHA-256. Place that ZIP locally in `data/precision/`, or supply its
+path through `RESERVE_SIM_EVIDENCE` or `reserve-sim --evidence PATH`. Only the setup
+instructions and synthetic numeric correctness traces are committed; calibration
+archives and generated results remain outside Git.
+
 ## Qwen predictor inputs for the measured runs
 
 [`qwen-jitserve-prediction-inputs.csv`](qwen-jitserve-prediction-inputs.csv) lists every prompt in the seed-42 quick GPU cohort (4 calibration, 6 evaluation) and nominal GPU cohort (24 calibration, 24 evaluation). Each row identifies the source prompt and its Qwen-tokenized input length. The two hashes identify the normalized prompt text and chat-formatted token IDs using the same serialization as the live runner. The inputs were reconstructed from the pinned JITServe release and tokenizer. The numeric suffix of each JITServe ID is the zero-based index in the source JSON array. Prompts are disjoint within each preset. Compare rows only within the selected preset.

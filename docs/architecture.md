@@ -7,7 +7,27 @@
 This path works on a CPU. The queue limits concurrent client calls. It does not
 perform continuous batching, schedule individual decoding steps, or manage KV memory.
 A separate CPU replay calls `RecoveryAwareScheduler` at iteration boundaries. The live `VLLMBackend` remains a placeholder. See the [scheduler guide](scheduler.md) for the replay interface.
-`PrecisionController` is a protocol, not a functioning controller.
+`recovery_serving.precision.PrecisionController` is a protocol. The calibrated
+simulator described below has its own implemented controller and memory ledger.
+
+## Calibrated precision simulator
+
+`src/reserve_sim/` is the CPU discrete-event implementation for the accepted T4
+FP16/AWQ whole-layer path. `OperationCosts` and `TransitionCosts` load frozen
+measurements; `MemoryLedger`, `Controller`, and `TransitionExecutor` own allocation,
+drop/restore decisions, and safe commits. `Simulator` owns the logical clock and
+request execution. The notebook calls these modules; `reserve-sim` exposes the CLI.
+Calibration archives remain local under `data/precision/` or at an explicitly
+configured path. See the [simulator guide](precision-simulator.md).
+
+The existing scheduler lives in `src/recovery_serving/scheduler/` and is already
+used by its reference CPU replay and live runner. The measured simulator currently
+retains its FCFS diagnostic admission. A future adapter must pass observable
+requests and real ledger budgets into `RecoveryAwareScheduler.plan()`, provide
+`RestoreStep` for the next committed restore, and use measured service estimates.
+It must reconcile milliseconds versus seconds, cached-token accounting, per-request
+limits, and separate homogeneous operations versus the reference mixed iterations.
+Keep the measured cost coverage and all allocator/controller guards intact.
 
 ## Real system path to build
 
@@ -16,7 +36,8 @@ A separate CPU replay calls `RecoveryAwareScheduler` at iteration boundaries. Th
 3. Add per-request and per-allocation identifiers so KV ownership is observable.
 4. Implement safe precision transitions and elastic cache capacity, retaining active state.
 5. Profile recovery using the existing baseline policy.
-6. Add the space-based admission policy only after identifying avoidable waiting.
+6. Connect and evaluate the existing space-based admission policy after identifying
+   avoidable waiting and validating the device or simulation backend.
 
 A streaming HTTP client can benchmark an engine, but controlling request order at
 the HTTP layer does not provide token-level scheduling or KV placement. Those

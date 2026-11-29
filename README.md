@@ -85,6 +85,35 @@ summary. The plotting command produces an occupancy timeline, recovery versus go
 and a CSV of paired differences. See the [scheduler and evaluation guide](docs/scheduler.md)
 for definitions, replay assumptions, BurstGPT commands, and the device interface.
 
+## Run the calibrated precision simulator
+
+`src/reserve_sim/` contains the CPU discrete-event simulator built from the accepted
+T4 FP16/AWQ profiles. It models request arrivals, KV ownership, incremental layer
+drops, and reverse restoration. It is separate from the scheduler's fixture-based
+CPU replay and the live Qwen runner; connecting its admission decisions to the
+existing scheduler policies remains pending.
+
+Install the project and place the accepted
+`capacity_validation_20261128T034846_062427Z.zip` from the original simulator bundle
+in `data/precision/`. The calibration ZIP is kept outside Git. Alternatively, set
+`RESERVE_SIM_EVIDENCE` to its absolute path or pass `--evidence PATH` before the
+`reserve-sim` subcommand. Run from the repository root:
+
+```bash
+python -m pip install -e '.[analysis,dev]'
+reserve-sim audit
+python -m unittest discover -s tests -p 'test_simulator.py' -v
+reserve-sim fixture --output results/precision-simulator/hand-fixture
+reserve-sim run --trace data/precision/traces/pressure_recovery.json --output results/precision-simulator/pressure-primary
+```
+
+Use a new output directory for each run. The simulator itself uses only the Python
+standard library and needs no GPU. Without the calibration ZIP, evidence-dependent
+tests are explicitly skipped; the independent memory/controller tests still run.
+The [precision notebook](notebooks/ReServe_Precision_Simulator.ipynb) launches the
+same installed modules and offers optional plots. See the [simulator guide](docs/precision-simulator.md)
+for layout assumptions, evidence identity, validation status, and integration work.
+
 ## Start locally
 
 Use Python 3.10+; the smoke harness has one small dependency and needs no GPU.
@@ -116,6 +145,11 @@ recovery_serving.run` in place of `recovery-run` on Linux/macOS.
 | `src/recovery_serving/replay.py` | Logical-clock engine and reference memory controller |
 | `src/recovery_serving/experiment.py` | Paired comparison, input hashes, and output files |
 | `src/recovery_serving/metrics.py` | Service, fairness, and sustained recovery metrics |
+| `src/recovery_serving/scheduler/` | Admission policies, predictor, reference replay, and live experiment runners |
+| `src/reserve_sim/` | Calibrated FP16/AWQ CPU simulator, memory ledger, and transition executor |
+| `notebooks/ReServe_Precision_Simulator.ipynb` | Launcher and plots for the calibrated simulator |
+| `notebooks/ReServe_Scheduler.ipynb` | Launcher for the existing scheduler comparisons |
+| `data/precision/` | Versioned synthetic correctness traces and local calibration setup |
 | `notebooks/kaggle_start.ipynb` | Thin Kaggle launcher |
 | `scripts/` | Environment check and analysis |
 | `tests/` | CPU checks for scheduling, traces, reporting, and the runner |

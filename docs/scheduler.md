@@ -2,6 +2,13 @@
 
 For the measured Qwen experiment, its public workloads, and its per-request deadline derivation, see the [live experiment guide](live-experiment.md).
 
+The [calibrated precision simulator](precision-simulator.md) is available separately
+as `src/reserve_sim/`. It uses the accepted T4 FP16/AWQ profiles and its own memory
+ledger/controller. It currently uses diagnostic FCFS admission. The replay commands
+on this page continue to use `recovery_serving.scheduler.replay`; they do not load
+the accepted precision calibration automatically. Connecting the existing policies
+to the calibrated simulator requires the adapter described in its guide.
+
 ReServe asks whether changing which requests start during a traffic burst can bring higher-precision weights back sooner while preserving on-time service. The scheduler returns a list of waiting request IDs for the next iteration. The device owns cache allocation and the precision transition.
 
 ## Follow one iteration
