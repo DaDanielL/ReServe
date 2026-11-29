@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "purpose": "synthetic correctness/feasibility fixture; not final policy evaluation",
+  "horizon_ms": 5000,
+  "analysis": {
+    "burst_end_ms": 1000
+  },
+  "requests": [
+    {
+      "request_id": "r000",
+      "arrival_ms": 0,
+      "prompt_tokens": 256,
+      "max_new_tokens": 32,
+      "replay_new_tokens": 8,
+      "deadline_ms": 5000
+    },
+    {
+      "request_id": "r001",
+      "arrival_ms": 0,
+      "prompt_tokens": 256,
+      "max_new_tokens": 32,
+      "replay_new_tokens": 8,
+      "deadline_ms": 5000
+    },
+    {
+      "request_id": "r002",
+      "arrival_ms": 0,
+      "prompt_tokens": 256,
+      "max_new_tokens": 32,
+      "replay_new_tokens": 8,
+      "deadline_ms": 5000
+    },
+    {
+      "request_id": "r003",
+      "arrival_ms": 0,
+      "prompt_tokens": 256,
+      "max_new_tokens": 32,
+      "replay_new_tokens": 8,
+      "deadline_ms": 5000
+    }
+  ]
+}

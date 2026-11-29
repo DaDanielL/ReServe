@@ -20,6 +20,7 @@ dev = ["ruff>=0.8,<1"]
 [project.scripts]
 recovery-run = "recovery_serving.run:main"
 recovery-live = "recovery_serving.live:main"
+reserve-sim = "reserve_sim.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

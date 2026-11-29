@@ -1,0 +1,330 @@
+{
+  "schema_version": 1,
+  "purpose": "synthetic correctness/feasibility fixture; not final policy evaluation",
+  "horizon_ms": 120000,
+  "analysis": {
+    "burst_end_ms": 1000
+  },
+  "requests": [
+    {
+      "request_id": "r000",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r001",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r002",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r003",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r004",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r005",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r006",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r007",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r008",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r009",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r010",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r011",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r012",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r013",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r014",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r015",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r016",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r017",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r018",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r019",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r020",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r021",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r022",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r023",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r024",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r025",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r026",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r027",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r028",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r029",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r030",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r031",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r032",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r033",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r034",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r035",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r036",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r037",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r038",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    },
+    {
+      "request_id": "r039",
+      "arrival_ms": 0,
+      "prompt_tokens": 1024,
+      "max_new_tokens": 1024,
+      "replay_new_tokens": 65,
+      "deadline_ms": 120000
+    }
+  ]
+}

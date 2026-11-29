@@ -20,5 +20,9 @@ data/*
 !data/README.md
 !data/burstgpt-scheduler-sample.csv
 !data/qwen-jitserve-prediction-inputs.csv
+!data/precision/
+data/precision/*
+!data/precision/README.md
+!data/precision/traces/
 results/*
 !results/README.md
