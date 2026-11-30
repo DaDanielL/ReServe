@@ -11,6 +11,7 @@ from recovery_serving.scheduler.joint_experiment import (
     run_suite,
 )
 from recovery_serving.scheduler.precision_adapter import ScheduledPrecisionReplay
+from recovery_serving.scheduler.recovery_study import add_probes, choose_anchors, probe_requests
 from recovery_serving.scheduler.space_metrics import restore_deficit
 from reserve_sim.costs import dispatch
 from reserve_sim.engine import SimulationConfig, Simulator
@@ -181,6 +182,41 @@ class JointAdmissionTests(unittest.TestCase):
 
 
 class ExperimentalDesignTests(unittest.TestCase):
+    def test_probe_freezes_first_qualifying_queue_clear_observation_per_level(self):
+        memory = MemoryLedger(TimingFixture().spec, "page_remapped")
+
+        def observation(time_ms, q, demand, oldest=0):
+            return {
+                "event": "controller_observation",
+                "time_ms": time_ms,
+                "q": q,
+                "oldest_queue_wait_ms": oldest,
+                "need_blocks": demand,
+                "mandatory_need_blocks": demand,
+                "next_restore_physically_feasible": True,
+            }
+
+        events = [
+            observation(1, 1, 49),
+            observation(2, 1, 49),
+            observation(3, 1, 49),
+            observation(4, 2, 52, oldest=101),
+            observation(5, 2, 100),
+            observation(6, 2, 52),
+        ]
+        anchors = choose_anchors(events, memory, 1, 0.7, 16, 64)
+        self.assertEqual(
+            [(a["name"], a["arrival_ms"]) for a in anchors], [("probe-q1", 2), ("probe-q2", 6)]
+        )
+        trace = workload([("small", 256, 32, 16), ("large", 1024, 128, 128)])
+        extended = add_probes(trace, probe_requests(trace), anchors[0]["arrival_ms"])
+        self.assertEqual(extended["analysis"], trace["analysis"])
+        self.assertEqual(extended["requests"][:2], trace["requests"])
+        self.assertEqual([r["arrival_ms"] for r in extended["requests"][2:]], [2, 2])
+        self.assertEqual(
+            [r["deadline_ms"] - r["arrival_ms"] for r in extended["requests"][2:]], [8000, 8000]
+        )
+
     def test_space_deficit_uses_copy_capacity_and_stops_at_transfer(self):
         memory = MemoryLedger(TimingFixture().spec, "reference_coexistence")
         # At q=1 the steady target fits 112 blocks. The current weights plus the
