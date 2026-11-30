@@ -2,7 +2,7 @@
 
 from bisect import bisect_right
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from math import ceil
 
@@ -90,6 +90,7 @@ class LengthPredictor:
         horizon: int,
         block_tokens: int,
         max_new_tokens: int | None = None,
+        cache_lag_tokens: int = 0,
     ) -> float:
         end = request.generated + horizon
         if max_new_tokens is not None and end >= max_new_tokens:
@@ -100,7 +101,8 @@ class LengthPredictor:
             survival = 1.0
         else:
             survival = (len(samples) - bisect_right(samples, end)) / (len(samples) - start)
-        live_if_running = max(request.live_blocks, blocks(request.input_tokens + end, block_tokens))
+        cached = request.input_tokens + max(0, end - cache_lag_tokens)
+        live_if_running = max(request.live_blocks, blocks(cached, block_tokens))
         return survival * live_if_running
 
 
@@ -128,6 +130,13 @@ class AdmissionState:
     next_restore: RestoreStep | None = None
     admissions_frozen: bool = False
     hold_low_precision: bool = False
+    cache_lag_tokens: int = 0
+    request_output_caps: Mapping[str, int] | None = None
+
+    def output_cap(self, request: OnlineRequest) -> int:
+        if self.request_output_caps is None:
+            return self.max_new_tokens
+        return self.request_output_caps[request.request_id]
 
 
 @dataclass(frozen=True)
@@ -186,17 +195,26 @@ class RecoveryAwareScheduler:
         if state.max_new_tokens < 1:
             raise ValueError("the public generation cap must be positive")
 
+        def projected_blocks(request: OnlineRequest, steps: int) -> float:
+            return self.predictor.projected_blocks(
+                request,
+                steps,
+                state.block_tokens,
+                state.output_cap(request),
+                state.cache_lag_tokens,
+            )
+
         def rank(req: OnlineRequest) -> tuple:
             if policy == "fcfs":
                 # Stable sorting preserves the queue's arrival order for equal timestamps.
                 return (req.arrival_s,)
             if policy == "length-based":
-                return (min(state.max_new_tokens, self.predictor.remaining(req)), req.arrival_s)
+                return (min(state.output_cap(req), self.predictor.remaining(req)), req.arrival_s)
             if policy == "fifo":
                 return (0, req.arrival_s, req.request_id)
             if state.now_s - req.arrival_s >= self.max_wait_s:
                 return (0, req.arrival_s, req.request_id)  # Oldest protected request first.
-            remaining = min(state.max_new_tokens, self.predictor.remaining(req))
+            remaining = min(state.output_cap(req), self.predictor.remaining(req))
             slack = req.deadline_s - state.now_s - service_seconds(req, remaining)
             return (1, slack, req.arrival_s, req.request_id)
 
@@ -214,12 +232,7 @@ class RecoveryAwareScheduler:
                 decision.restore_limit_blocks = limit
                 if limit >= 0:
                     for step in range(1, min(self.lookahead, state.max_new_tokens) + 1):
-                        projected = sum(
-                            self.predictor.projected_blocks(
-                                r, step, state.block_tokens, state.max_new_tokens
-                            )
-                            for r in running
-                        )
+                        projected = sum(projected_blocks(r, step) for r in running)
                         if projected <= limit:
                             break
                     decision.forecast_step = step
@@ -227,12 +240,7 @@ class RecoveryAwareScheduler:
                 # Old integrations supply only a two-mode target and a fixed horizon.
                 decision.restore_limit_blocks = state.high_target_blocks
                 decision.forecast_step = self.lookahead
-                projected = sum(
-                    self.predictor.projected_blocks(
-                        r, self.lookahead, state.block_tokens, state.max_new_tokens
-                    )
-                    for r in running
-                )
+                projected = sum(projected_blocks(r, self.lookahead) for r in running)
         forecast_budget = decision.restore_limit_blocks
         if decision.forecast_step is not None:
             decision.projected_running_blocks = projected
@@ -242,8 +250,8 @@ class RecoveryAwareScheduler:
         free, reserve, tokens = state.available_blocks, state.reserve_blocks, state.prefill_tokens
         selected = decision.admitted
         for key, req in sorted(((rank(r), r) for r in waiting), key=lambda pair: pair[0]):
-            initial = blocks(req.input_tokens + 1, state.block_tokens)
-            bound = blocks(req.input_tokens + state.max_new_tokens, state.block_tokens)
+            initial = blocks(req.input_tokens + 1 - state.cache_lag_tokens, state.block_tokens)
+            bound = blocks(req.input_tokens + state.output_cap(req), state.block_tokens)
             if req.input_tokens > tokens or initial > free or bound > reserve:
                 # Report an actually memory-blocked prefill separately from a voluntary deferral.
                 if req.input_tokens <= tokens and bound <= reserve and initial > free:
@@ -261,9 +269,7 @@ class RecoveryAwareScheduler:
                 continue
             future = 0.0
             if decision.forecast_step is not None:
-                future = self.predictor.projected_blocks(
-                    req, decision.forecast_step, state.block_tokens, state.max_new_tokens
-                )
+                future = projected_blocks(req, decision.forecast_step)
             protected = policy in DEADLINE_POLICIES and (key[0] == 0 or key[1] <= state.deferral_s)
             if (running or selected) and not protected:
                 if recovering and policy == "drain":
