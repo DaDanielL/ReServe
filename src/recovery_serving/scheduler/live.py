@@ -7,7 +7,7 @@ import json
 import math
 import random
 import tempfile
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from ..metrics import percentile
@@ -17,7 +17,7 @@ from ..workload import peak_window
 from .admission import OnlineRequest, canonical_policy
 from .experiment import VARIANTS
 from .live_benchmark import profile_prompts, run_policy, warmup
-from .live_data import SOURCES, Profile, arrival_trace, digest, load_prompts, split_prompts
+from .live_data import SOURCES, Encoded, Profile, arrival_trace, digest, load_prompts, split_prompts
 from .prediction_data import export_prediction_data
 
 
@@ -134,7 +134,17 @@ def supplied_budgets(path):
     return budgets
 
 
-def execute(a, folder, engine):
+@dataclass(frozen=True)
+class PreparedLiveRun:
+    calibration: list[Encoded]
+    evaluation: list[Encoded]
+    measurements: dict[str, list[dict]]
+    warmup_decode_s: dict[str, float]
+    profiles: dict[str, Profile]
+
+
+def prepare(a, engine):
+    """Freeze disjoint cohorts and measure each reachable precision once."""
     prompts = load_prompts(a.source, a.data_dir)
     cal, test = split_prompts(
         prompts, engine.encode, a.calibration, a.requests, a.max_prompt_tokens, a.seed
@@ -146,10 +156,6 @@ def execute(a, folder, engine):
         raise ValueError("Prompt plus output cap exceeds Qwen context length")
     if max(len(p.tokens) for p in test) + a.max_new_tokens > a.high_kv_tokens // 16 * 16:
         raise ValueError("Increase high-kv-tokens or reduce the prompt or generation limit")
-    trace = arrival_trace(a.data_dir, len(test), a.burst_start, a.arrival_scale, a.arrival_trace)
-    custom = supplied_budgets(a.budgets) if a.budgets else {}
-    if a.budgets and any((p.source.source_id, p.group) not in custom for p in test):
-        raise ValueError("The budget file is missing a matching evaluation prompt")
     measured, decode_probes = {}, {}
     count = len(engine.layer_names)
     levels = [0] if a.variants == ["fixed_high"] else range(count + 1)
@@ -159,9 +165,19 @@ def execute(a, folder, engine):
         decode_probes[mode] = warmup(engine, cal[0])
         print(f"Profiling {len(cal)} held-out calibration prompts at {mode} precision", flush=True)
         measured[mode] = profile_prompts(engine, cal, a.max_new_tokens)
-        write_json(folder / f"calibration-{mode}.json", measured[mode])
     profiles = {mode: Profile(rows, decode_probes[mode]) for mode, rows in measured.items()}
-    high = profiles["high"]
+    return PreparedLiveRun(cal, test, measured, decode_probes, profiles)
+
+
+def freeze_workload(a, test, trace, high):
+    if not trace or len(trace) != len(test):
+        raise ValueError("Each evaluation prompt needs exactly one arrival.")
+    arrivals = [row["arrival_s"] for row in trace]
+    if not all(math.isfinite(t) and t >= 0 for t in arrivals) or arrivals != sorted(arrivals):
+        raise ValueError("Live arrivals must be finite, nonnegative, and chronological.")
+    custom = supplied_budgets(a.budgets) if a.budgets else {}
+    if a.budgets and any((p.source.source_id, p.group) not in custom for p in test):
+        raise ValueError("The budget file is missing a matching evaluation prompt")
     online, manifest = [], []
     for p, arrival in zip(test, trace):
         rid, t = p.source.source_id, arrival["arrival_s"]
@@ -180,8 +196,22 @@ def execute(a, folder, engine):
                 "predicted_output_tokens": prediction,
             }
         )
+    return online, manifest
+
+
+def execute(a, folder, engine, *, prepared=None, trace=None, bursts=None, load=None):
+    if prepared is None:
+        prepared = prepare(a, engine)
+    test = prepared.evaluation
+    if trace is None:
+        trace = arrival_trace(
+            a.data_dir, len(test), a.burst_start, a.arrival_scale, a.arrival_trace
+        )
+    online, manifest = freeze_workload(a, test, trace, prepared.profiles["high"])
+    for mode, rows in prepared.measurements.items():
+        write_json(folder / f"calibration-{mode}.json", rows)
     write_json(folder / "workload.json", manifest)
-    write_json(folder / "calibration-inputs.json", [record_prompt(p) for p in cal])
+    write_json(folder / "calibration-inputs.json", [record_prompt(p) for p in prepared.calibration])
     with (folder / "budgets.csv").open("w", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(
             stream, fieldnames=["source_id", "prompt_group", "budget_s"], extrasaction="ignore"
@@ -189,13 +219,18 @@ def execute(a, folder, engine):
         writer.writeheader()
         writer.writerows(manifest)
     # Use complete equal-duration bins. Offline burst labels cannot affect the decisions.
-    bin_s = a.arrival_scale  # one original second per bin
-    offsets = [t["original_s"] - trace[0]["original_s"] for t in trace]
-    original = [replace(r, arrival_s=t) for r, t in zip(online, offsets)]
-    bursts = [(lo * bin_s, hi * bin_s) for lo, hi in peak_window(original, offsets[-1] + 1, 1, 1.5)]
+    if bursts is None:
+        bin_s = a.arrival_scale  # one original second per bin
+        offsets = [t["original_s"] - trace[0]["original_s"] for t in trace]
+        original = [replace(r, arrival_s=t) for r, t in zip(online, offsets)]
+        bursts = [
+            (lo * bin_s, hi * bin_s) for lo, hi in peak_window(original, offsets[-1] + 1, 1, 1.5)
+        ]
     args = {k: str(v) if isinstance(v, Path) else v for k, v in vars(a).items()}
     metadata = {
         "measurement_kind": "wall_clock_model_inference",
+        "weight_backend": "qwen_fp16_packed_w4_mlp",
+        "load": load,
         "space_based_policy": "next_restore_v1",
         "hardware": engine.describe(),
         "environment": environment(),
@@ -208,8 +243,10 @@ def execute(a, folder, engine):
         else SOURCES["burstgpt"][2],
         "workload_sha256": digest(folder / "workload.json"),
         "budget_input_sha256": digest(a.budgets) if a.budgets else None,
-        "calibration_length_capped": sum(r["status"] == "length_cap" for r in measured["high"]),
-        "warmup_decode_s": decode_probes,
+        "calibration_length_capped": sum(
+            r["status"] == "length_cap" for r in prepared.measurements["high"]
+        ),
+        "warmup_decode_s": prepared.warmup_decode_s,
         "generation": "greedy argmax, no sampling or repetition penalty, EOS counted",
     }
     write_json(folder / "run.json", metadata)
@@ -229,7 +266,7 @@ def execute(a, folder, engine):
                     stream.write(json.dumps(obj, separators=(",", ":")) + "\n")
 
                 rows, summary = run_policy(
-                    engine, test, online, profiles, mode, policy, a, bursts, emit
+                    engine, test, online, prepared.profiles, mode, policy, a, bursts, emit
                 )
             # Length prediction error is observable only for naturally terminated outputs.
             errors = [

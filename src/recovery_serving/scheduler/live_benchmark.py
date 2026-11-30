@@ -28,6 +28,10 @@ class Job:
     def key(self):
         return self.prompt.source.source_id
 
+    @property
+    def cached_tokens(self):
+        return len(self.prompt.tokens) + len(self.tokens) - 1 if self.tokens else 0
+
     def view(self, block_size):
         n = len(self.prompt.tokens)
         emitted = len(self.tokens)
@@ -37,7 +41,7 @@ class Job:
             self.deadline,
             n,
             emitted,
-            blocks(n + emitted - 1, block_size) if emitted else 0,
+            blocks(self.cached_tokens, block_size),
         )
 
     def row(self, engine):
@@ -148,6 +152,9 @@ def run_policy(engine, prompts, online, profiles, device_mode, policy, opts, bur
     scheduler = RecoveryAwareScheduler(profiles["high"].predictor, opts.lookahead, opts.max_wait)
     waiting, active = {}, {}
     transitions, completed, decision_times = [], [], []
+    switch_times = []
+    forecast_deferrals = set()
+    peak_live_kv = 0
     next_job = 0
     intent = False
     restores = [
@@ -180,6 +187,7 @@ def run_policy(engine, prompts, online, profiles, device_mode, policy, opts, bur
         )
         engine.set_level(target)
         duration = clock() - before
+        switch_times.append(duration)
         event(
             "layer_committed",
             layer=layer,
@@ -256,6 +264,7 @@ def run_policy(engine, prompts, online, profiles, device_mode, policy, opts, bur
             policy,
         )
         decision_times.append(time.perf_counter_ns() - decision_start)
+        forecast_deferrals.update(decision.forecast_deferred)
         admit = decision.admitted
         admitted_at = clock()
         if waiting:
@@ -279,11 +288,15 @@ def run_policy(engine, prompts, online, profiles, device_mode, policy, opts, bur
             group_key = (0, n + len(j.tokens) - 1) if j.tokens else (1, n)
             groups[group_key].append(j)
         step_kv = sum(len(j.prompt.tokens) + len(j.tokens) for j in active.values())
+        live_kv = sum(j.cached_tokens for j in active.values())
         for _, group in sorted(groups.items()):
+            live_kv += sum(1 if j.tokens else len(j.prompt.tokens) for j in group)
             forward_group(engine, group, clock)
+            peak_live_kv = max(peak_live_kv, live_kv)
             for j in group:
                 if j.tokens[-1] in engine.eos or len(j.tokens) == opts.max_new_tokens:
                     completed.append(j.row(engine))
+                    live_kv -= j.cached_tokens
                     j.cache = None
                     del active[j.key]
         event(
@@ -295,7 +308,7 @@ def run_policy(engine, prompts, online, profiles, device_mode, policy, opts, bur
             running=len(active),
             forward_batches=[len(g) for _, g in sorted(groups.items())],
             kv_tokens_before_release=step_kv,
-            kv_tokens=sum(len(j.prompt.tokens) + len(j.tokens) - 1 for j in active.values()),
+            kv_tokens=live_kv,
             **engine.device_memory(),
         )
     while device_mode == "dynamic" and engine.level:
@@ -308,6 +321,8 @@ def run_policy(engine, prompts, online, profiles, device_mode, policy, opts, bur
     rows = [by_source[j.key] for j in jobs]
     ontime = sum(r["deadline_met"] for r in rows)
     horizon = max(r.deadline_s for r in online)
+    generated = sum(r["generated_tokens"] for r in rows)
+    low_tokens = sum(r["low_tokens"] for r in rows)
     summary = {
         "requests": len(rows),
         "natural_eos": sum(r["status"] == "eos" for r in rows),
@@ -317,7 +332,8 @@ def run_policy(engine, prompts, online, profiles, device_mode, policy, opts, bur
         "deadline_goodput_rps": ontime / horizon,
         "common_deadline_window_s": horizon,
         "elapsed_through_drain_s": elapsed,
-        "generated_tokens_per_s": sum(r["generated_tokens"] for r in rows) / elapsed,
+        "generated_tokens": generated,
+        "generated_tokens_per_s": generated / elapsed,
         "p95_ttft_s": percentile([r["ttft_s"] for r in rows], 0.95),
         "p95_tpot_s": percentile([r["tpot_s"] for r in rows if r["tpot_s"] is not None], 0.95),
         "p95_admission_wait_s": percentile([r["admission_wait_s"] for r in rows], 0.95),
@@ -325,8 +341,16 @@ def run_policy(engine, prompts, online, profiles, device_mode, policy, opts, bur
         "p95_queue_s": percentile([r["queue_s"] for r in rows], 0.95),
         "p95_e2e_natural_s": percentile([r["e2e_s"] for r in rows if r["status"] == "eos"], 0.95),
         "decision_p95_us": percentile(decision_times, 0.95) / 1000,
-        "low_tokens": sum(r["low_tokens"] for r in rows),
+        "low_tokens": low_tokens,
+        "quantized_token_fraction": low_tokens / generated,
         "low_switches": sum(name == "low_active" for _, name in transitions),
+        "layer_commits": len(switch_times),
+        "switch_elapsed_s": sum(switch_times),
+        "forecast_deferred_requests": len(forecast_deferrals),
+        "peak_live_kv_tokens": peak_live_kv,
+        "peak_live_kv_bytes": peak_live_kv * engine.kv_bytes_per_token,
+        "fp16_logical_kv_capacity_tokens": high * block,
+        "peak_live_kv_above_fp16_tokens": max(0, peak_live_kv - high * block),
         "burst_recovery": recovery_episodes(
             bursts, transitions, elapsed, 0.0, device_mode == "dynamic"
         ),

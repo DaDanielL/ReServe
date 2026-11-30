@@ -1,6 +1,7 @@
 import csv
 import importlib.util
 import json
+import sys
 import tempfile
 import unittest
 from dataclasses import replace
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from recovery_serving.config import load_config
 from recovery_serving.experiment import prepare
+from recovery_serving.experiments.live_suite import PRESETS, run_live
 from recovery_serving.live import execute, parser, supplied_budgets, validate
 from recovery_serving.live_benchmark import run_policy
 from recovery_serving.live_data import Encoded, Profile, Prompt, arrival_trace, split_prompts
@@ -138,6 +140,58 @@ class ToyEngine:
 
 
 class LiveExecution(unittest.TestCase):
+    def test_joint_cuda_suite_reuses_measured_calibration_across_loads(self):
+        engine = ToyEngine()
+        engine.model = SimpleNamespace(config=SimpleNamespace(max_position_embeddings=512))
+        engine.encode = lambda text: [1] if int(text) % 2 else [2, 2]
+        engine.describe = lambda: {
+            "device": "cuda:0",
+            "device_name": "unit-test fixture",
+            "model": "fixture",
+            "revision": "fixture",
+            "cuda_runtime": "fixture",
+        }
+        prompts = [row(str(i), i) for i in range(10)]
+        quick = replace(PRESETS["quick"], steady_gap_s=0.001)
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(
+                sys.modules,
+                {"recovery_serving.live_model": SimpleNamespace(QwenEngine=lambda *_: engine)},
+            ),
+            patch.dict(PRESETS, {"quick": quick}),
+            patch("recovery_serving.live.load_prompts", return_value=prompts) as load,
+            patch("recovery_serving.experiments.live_report.write_live_plots"),
+        ):
+            out = Path(tmp)
+            run_live(ROOT, out, out / "data", None, "quick", None)
+            load.assert_called_once()
+            steady, burst = (out / name for name in ("steady", "burst"))
+            self.assertEqual(
+                (steady / "calibration-high.json").read_bytes(),
+                (burst / "calibration-high.json").read_bytes(),
+            )
+            workloads = [
+                json.loads((case / "workload.json").read_text()) for case in (steady, burst)
+            ]
+            self.assertEqual(
+                [r["source_id"] for r in workloads[0]], [r["source_id"] for r in workloads[1]]
+            )
+            self.assertNotEqual(
+                [r["arrival_s"] for r in workloads[0]], [r["arrival_s"] for r in workloads[1]]
+            )
+            self.assertTrue(all(abs(r["budget_s"] - 20) < 1e-9 for w in workloads for r in w))
+            with (out / "comparison.csv").open() as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual(len(rows), 16)
+            self.assertEqual(
+                {r["policy"] for r in rows},
+                {*SCHEDULER_POLICIES, "fixed_high", "fixed_low", "pressure"},
+            )
+            self.assertTrue(all(int(r["peak_live_kv_tokens"]) > 0 for r in rows))
+            for case in (steady, burst):
+                self.assertTrue((case / "prediction-results.csv").is_file())
+
     def test_current_and_historical_policy_names_in_commands_and_reports(self):
         for time_name, space_name in (("time-based", "space-based"), ("cost", "recovery")):
             with self.subTest(time=time_name), tempfile.TemporaryDirectory() as tmp:
