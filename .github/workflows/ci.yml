@@ -17,6 +17,6 @@ jobs:
       - run: python scripts/run_reserve_experiments.py pilot --plan
       - run: python scripts/run_reserve_experiments.py quick-replay
       - run: python scripts/run_reserve_experiments.py quick --plan
-      - run: python scripts/run_reserve_experiments.py study --simulator --plan
-      - run: python scripts/run_reserve_experiments.py study --platform kaggle --no-simulator --plan
+      - run: python src/run_experiments.py --simulator --plan
+      - run: python src/run_experiments.py --platform kaggle --both --plan
       - run: recovery-run --config configs/smoke.yaml --output results/ci-smoke

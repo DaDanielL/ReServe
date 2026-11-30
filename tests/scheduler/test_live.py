@@ -9,9 +9,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from experiments.live_suite import PRESETS, run_live
 from recovery_serving.config import load_config
 from recovery_serving.experiment import prepare
-from recovery_serving.experiments.live_suite import PRESETS, run_live
 from recovery_serving.live import execute, parser, supplied_budgets, validate
 from recovery_serving.live_benchmark import run_policy
 from recovery_serving.live_data import Encoded, Profile, Prompt, arrival_trace, split_prompts
@@ -161,7 +161,7 @@ class LiveExecution(unittest.TestCase):
             ),
             patch.dict(PRESETS, {"quick": quick}),
             patch("recovery_serving.live.load_prompts", return_value=prompts) as load,
-            patch("recovery_serving.experiments.live_report.write_live_plots"),
+            patch("experiments.live_report.write_live_plots"),
         ):
             out = Path(tmp)
             run_live(ROOT, out, out / "data", None, "quick", None)

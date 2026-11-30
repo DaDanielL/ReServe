@@ -29,10 +29,11 @@ def arrival_schedules(trace, steady_gap_s):
 
 
 def run_live(repo, output, data_dir, model_dir, preset, repeats):
-    from ..live_model import QwenEngine
-    from ..scheduler.live import execute, parser, prepare, validate
-    from ..scheduler.live_data import arrival_trace
-    from ..scheduler.prediction_data import export_prediction_data
+    from recovery_serving.live_model import QwenEngine
+    from recovery_serving.scheduler.live import execute, parser, prepare, validate
+    from recovery_serving.scheduler.live_data import arrival_trace
+    from recovery_serving.scheduler.prediction_data import export_prediction_data
+
     from .live_report import write_live_csv, write_live_plots
 
     settings = PRESETS[preset]

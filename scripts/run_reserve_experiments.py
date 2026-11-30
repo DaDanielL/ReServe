@@ -10,7 +10,7 @@ CHECKOUT = Path(__file__).resolve().parents[1]
 def use_checkout_source(repo):
     for root in (repo, CHECKOUT):
         source = root.resolve() / "src"
-        if (source / "recovery_serving/scheduler/runner.py").is_file():
+        if (source / "experiments/legacy_runner.py").is_file():
             sys.path.insert(0, str(source))
             return
 
@@ -20,11 +20,11 @@ if __name__ == "__main__":
     bootstrap.add_argument("--repo", type=Path, default=Path.cwd())
     args, _ = bootstrap.parse_known_args()
     use_checkout_source(args.repo)
-    from recovery_serving.scheduler.runner import main
+    from experiments.legacy_runner import main
 
     main()
 else:
     use_checkout_source(CHECKOUT)
-    from recovery_serving.scheduler import runner
+    from experiments import legacy_runner
 
-    sys.modules[__name__] = runner
+    sys.modules[__name__] = legacy_runner

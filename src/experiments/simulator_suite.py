@@ -5,10 +5,15 @@ REPLICAS = {"quick": 1, "full": 6}
 
 
 def run_simulator(repo, output, evidence, preset):
+    from recovery_serving.scheduler.joint_experiment import (
+        LAYOUTS,
+        VARIANT_NAMES,
+        build_workloads,
+        run_suite,
+    )
+    from recovery_serving.scheduler.recovery_study import run_recovery_study
     from reserve_sim.artifacts import AcceptedArtifacts
 
-    from ..scheduler.joint_experiment import LAYOUTS, VARIANT_NAMES, build_workloads, run_suite
-    from ..scheduler.recovery_study import run_recovery_study
     from .report import plot_simulator
 
     artifacts = AcceptedArtifacts(evidence)
