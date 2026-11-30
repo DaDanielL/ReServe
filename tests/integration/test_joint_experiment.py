@@ -11,9 +11,11 @@ from recovery_serving.scheduler.joint_experiment import (
     run_suite,
 )
 from recovery_serving.scheduler.precision_adapter import ScheduledPrecisionReplay
+from recovery_serving.scheduler.space_metrics import restore_deficit
 from reserve_sim.costs import dispatch
 from reserve_sim.engine import SimulationConfig, Simulator
 from reserve_sim.fixtures import FixtureCosts
+from reserve_sim.memory import MemoryLedger
 from reserve_sim.reporting import recovery_episodes
 
 
@@ -179,8 +181,29 @@ class JointAdmissionTests(unittest.TestCase):
 
 
 class ExperimentalDesignTests(unittest.TestCase):
+    def test_space_deficit_uses_copy_capacity_and_stops_at_transfer(self):
+        memory = MemoryLedger(TimingFixture().spec, "reference_coexistence")
+        # At q=1 the steady target fits 112 blocks. The current weights plus the
+        # copy reserve leave room for only 104 blocks.
+        events = [
+            {
+                "event": "controller_observation",
+                "time_ms": 4,
+                "q": 1,
+                "mandatory_need_blocks": 110,
+                "pending_reader_blocks": 2,
+            },
+            {"event": "transition_requested", "time_ms": 8, "q": 1},
+            {"event": "assignment_committed_old_backing_released", "time_ms": 12, "q": 0},
+            {"event": "run_finished", "time_ms": 20, "q": 0},
+        ]
+        peak_blocks, block_seconds = restore_deficit(memory, events, burst_end_ms=6)
+        self.assertEqual(peak_blocks, 8)
+        self.assertAlmostEqual(block_seconds, 0.016)
+        self.assertEqual(restore_deficit(memory, events, burst_end_ms=9), (None, None))
+
     def test_arrival_controls_keep_identical_heldout_requests_and_relative_deadlines(self):
-        root = Path(__file__).resolve().parents[1]
+        root = Path(__file__).resolve().parents[2]
         inputs = root / "data/burstgpt-scheduler-sample.csv"
         traces, calibration, provenance = build_workloads(inputs, 6, 20)
         self.assertEqual(len(calibration), 32)

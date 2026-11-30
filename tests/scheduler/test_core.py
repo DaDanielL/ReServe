@@ -14,7 +14,7 @@ from recovery_serving.run import run
 from recovery_serving.scheduling import priority
 from recovery_serving.workload import Request, generate_trace
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class CoreTests(unittest.TestCase):

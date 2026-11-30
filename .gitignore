@@ -24,5 +24,8 @@ data/*
 data/precision/*
 !data/precision/README.md
 !data/precision/traces/
+!data/precision/capacity_validation_20261128T034846_062427Z.zip
+!data/precision/profiling/
+data/precision/profiling/*
 results/*
 !results/README.md

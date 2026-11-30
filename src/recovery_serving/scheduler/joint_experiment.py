@@ -18,6 +18,7 @@ from ..workload import burstgpt_trace
 from .admission import SCHEDULER_POLICIES
 from .experiment import VARIANTS
 from .precision_adapter import ScheduledPrecisionReplay
+from .space_metrics import summarize_space
 
 LAYOUTS = ("page_remapped", "reference_coexistence")
 VARIANT_NAMES = ("fixed_high", "fixed_low", *SCHEDULER_POLICIES, "pressure")
@@ -138,6 +139,7 @@ def comparison_row(sim, summary, workload_name, workload):
         else None,
         "budget_ok": summary["all_logged_budgets_ok"],
         "live_kv_evictions": summary["live_kv_evictions"],
+        **summary["space"],
     }
 
 
@@ -190,6 +192,11 @@ def run_suite(artifacts, workloads, calibration, provenance, output, layouts, va
                     report = save_run(sim, folder, workload)
                     report["measurement_kind"] = sim.measurement_kind
                     mark_stable_recovery(report["recovery_episodes"], sim.recorder.events)
+                    report["space"] = summarize_space(
+                        sim.memory,
+                        sim.recorder.events,
+                        workload.get("analysis", {}).get("burst_end_ms"),
+                    )
                     (folder / "summary.json").write_text(
                         json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8"
                     )
@@ -220,7 +227,12 @@ def run_suite(artifacts, workloads, calibration, provenance, output, layouts, va
             "workload_sha256": {name: canonical_hash(w) for name, w in workloads.items()},
             "source_sha256": {
                 name: hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
-                for name in ("joint_experiment.py", "precision_adapter.py", "admission.py")
+                for name in (
+                    "joint_experiment.py",
+                    "precision_adapter.py",
+                    "admission.py",
+                    "space_metrics.py",
+                )
             },
             "layouts": layouts,
             "variants": variants,

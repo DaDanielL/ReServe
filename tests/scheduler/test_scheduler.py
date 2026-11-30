@@ -18,7 +18,7 @@ from recovery_serving.scheduling import (
 )
 from recovery_serving.workload import Request, burstgpt_trace, peak_window, steady_control
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def reference_settings(**changes):

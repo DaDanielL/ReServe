@@ -15,10 +15,10 @@ from recovery_serving.live_benchmark import run_policy
 from recovery_serving.live_data import Encoded, Profile, Prompt, arrival_trace, split_prompts
 from recovery_serving.precision import PrecisionMode
 from recovery_serving.prediction_data import export_prediction_data
+from recovery_serving.scheduler.runner import live_runs, write_live_csv
 from recovery_serving.scheduling import SCHEDULER_POLICIES, LengthPredictor, OnlineRequest
-from scripts.run_reserve_experiments import live_runs, write_live_csv
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def row(text, i, length=2):
